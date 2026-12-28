@@ -3,6 +3,7 @@ import logging
 import math
 import multiprocessing
 import queue
+import threading
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -20,6 +21,8 @@ MAX_INSTRUCTIONS = 200_000
 EXECUTION_TIMEOUT_SECONDS = 2.0
 MAX_RESULT_DEPTH = 16
 MAX_RESULT_ITEMS = 2_000
+MAX_CONCURRENT_EXECUTIONS = 2
+_execution_slots = threading.BoundedSemaphore(MAX_CONCURRENT_EXECUTIONS)
 
 
 class ExecuteRequest(BaseModel):
@@ -191,6 +194,13 @@ def execute(request: ExecuteRequest):
     if input_size > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="input_too_large")
 
+    if not _execution_slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail="runtime_busy",
+            headers={"Retry-After": "1"},
+        )
+
     try:
         result = execute_isolated(request.script, request.input)
         return {"success": True, "result": result, "logs": []}
@@ -206,3 +216,5 @@ def execute(request: ExecuteRequest):
         }:
             raise HTTPException(status_code=422, detail=message)
         raise HTTPException(status_code=422, detail="lua_execution_failed")
+    finally:
+        _execution_slots.release()
