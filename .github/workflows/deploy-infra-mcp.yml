@@ -16,11 +16,11 @@ jobs:
 
       - name: Validate required secrets
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_INFRA_DEPLOY_TOKEN: ${{ secrets.FLY_INFRA_DEPLOY_TOKEN }}
           FLY_READONLY_API_TOKEN: ${{ secrets.FLY_READONLY_API_TOKEN }}
           MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
         run: |
-          test -n "$FLY_API_TOKEN" || (echo "Missing FLY_API_TOKEN" && exit 1)
+          test -n "$FLY_INFRA_DEPLOY_TOKEN" || (echo "Missing FLY_INFRA_DEPLOY_TOKEN" && exit 1)
           test -n "$FLY_READONLY_API_TOKEN" || (echo "Missing FLY_READONLY_API_TOKEN" && exit 1)
           test -n "$MCP_ACCESS_TOKEN" || (echo "Missing MCP_ACCESS_TOKEN" && exit 1)
 
@@ -29,7 +29,7 @@ jobs:
 
       - name: Deploy connector
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_INFRA_DEPLOY_TOKEN: ${{ secrets.FLY_INFRA_DEPLOY_TOKEN }}
           FLY_READONLY_API_TOKEN: ${{ secrets.FLY_READONLY_API_TOKEN }}
           MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
         run: |
