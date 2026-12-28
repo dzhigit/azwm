@@ -11,7 +11,7 @@ Example:
 
 ```json
 {
-  "script": "return input.amount * 2",
+  "script": "function execute(input) return input.amount * 2 end",
   "input": { "amount": 15 }
 }
 ```
@@ -28,9 +28,11 @@ Expected response:
 
 ## Runtime restrictions
 
-The request's `input` object is exposed as a Lua table (for example,
-`input.amount`). The original JSON is also available as the string
-`input_json`. JSON null values are omitted when converted to the Lua table.
+The request's `input` object is exposed as a Lua table to the
+`execute(input)` entrypoint (for example, `input.amount`). The original JSON
+is also available as the string `input_json`. JSON null values are omitted
+when converted to the Lua table. Scripts without a callable `execute(input)`
+entrypoint are rejected.
 
 The prototype removes Lua access to `io`, `os`, `package`, `debug`,
 `coroutine`, dynamic loading, and garbage-collector controls. It applies
