@@ -11,8 +11,10 @@ jobs:
     name: Deploy read-only infrastructure MCP
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout MCP source
         uses: actions/checkout@v4
+        with:
+          ref: GPT/infra-logs-mcp
 
       - name: Validate required secrets
         env:
