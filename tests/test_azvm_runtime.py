@@ -36,7 +36,7 @@ def test_execute_lua_with_json_input():
 def test_execute_returns_json_array():
     response = client.post(
         "/execute",
-        json={"script": "return { 'alpha', 'beta', 'gamma' }"},
+        json={"script": "function execute(input) return { 'alpha', 'beta', 'gamma' } end"},
     )
 
     assert response.status_code == 200
@@ -48,9 +48,9 @@ def test_restricted_lua_globals_are_unavailable():
         "/execute",
         json={
             "script": (
-                "return { io = io == nil, os = os == nil, "
+                "function execute(input) return { io = io == nil, os = os == nil, "
                 "package = package == nil, debug = debug == nil, "
-                "require = require == nil, load = load == nil }"
+                "require = require == nil, load = load == nil } end"
             )
         },
     )
@@ -69,7 +69,7 @@ def test_restricted_lua_globals_are_unavailable():
 def test_python_bridge_is_unavailable():
     response = client.post(
         "/execute",
-        json={"script": "return python == nil"},
+        json={"script": "function execute(input) return python == nil end"},
     )
 
     assert response.status_code == 200
@@ -79,7 +79,7 @@ def test_python_bridge_is_unavailable():
 def test_boolean_table_keys_are_serialized_as_objects():
     response = client.post(
         "/execute",
-        json={"script": "return { [true] = 'enabled' }"},
+        json={"script": "function execute(input) return { [true] = 'enabled' } end"},
     )
 
     assert response.status_code == 200
@@ -89,7 +89,7 @@ def test_boolean_table_keys_are_serialized_as_objects():
 def test_instruction_limit_is_enforced():
     response = client.post(
         "/execute",
-        json={"script": "while true do end"},
+        json={"script": "function execute(input) while true do end end"},
     )
 
     assert response.status_code == 422
@@ -113,7 +113,7 @@ def test_input_size_limit_is_enforced():
 
     response = client.post(
         "/execute",
-        json={"script": "return true", "input": {"value": "x" * MAX_INPUT_BYTES}},
+        json={"script": "function execute(input) return true end", "input": {"value": "x" * MAX_INPUT_BYTES}},
     )
 
     assert response.status_code == 413
@@ -133,7 +133,7 @@ def test_execution_is_rejected_when_runtime_is_at_capacity(monkeypatch):
 
     response = client.post(
         "/execute",
-        json={"script": "return true"},
+        json={"script": "function execute(input) return true end"},
     )
 
     assert response.status_code == 503
@@ -143,7 +143,7 @@ def test_execution_is_rejected_when_runtime_is_at_capacity(monkeypatch):
 def test_cyclic_lua_result_is_rejected():
     response = client.post(
         "/execute",
-        json={"script": "local value = {}; value.self = value; return value"},
+        json={"script": "function execute(input) local value = {}; value.self = value; return value end"},
     )
 
     assert response.status_code == 422
@@ -151,7 +151,7 @@ def test_cyclic_lua_result_is_rejected():
 
 
 def test_excessively_deep_lua_result_is_rejected():
-    nested = "return " + ("{" * 18) + "1" + ("}" * 18)
+    nested = "function execute(input) return " + ("{" * 18) + "1" + ("}" * 18) + " end"
     response = client.post("/execute", json={"script": nested})
 
     assert response.status_code == 422
@@ -163,9 +163,9 @@ def test_lua_result_item_limit_is_enforced():
         "/execute",
         json={
             "script": (
-                "local result = {}; "
+                "function execute(input) local result = {}; "
                 "for i = 1, 2001 do result[i] = i end; "
-                "return result"
+                "return result end"
             )
         },
     )
