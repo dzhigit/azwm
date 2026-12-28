@@ -20,7 +20,7 @@ def test_execute_lua_with_json_input():
     response = client.post(
         "/execute",
         json={
-            "script": "return { total = input.amount * 2, source = input_json }",
+            "script": "function execute(input) return { total = input.amount * 2, source = input_json } end",
             "input": {"amount": 21},
         },
     )
