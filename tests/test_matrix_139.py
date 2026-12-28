@@ -85,3 +85,30 @@ def test_first_three_mints_are_recoverable_from_append_only_journal(tmp_path):
         {"address": "B", "level": 2, "paid": 0},
         {"address": "C", "level": 1, "paid": 0},
     ]
+
+
+
+def test_one_participant_receives_exactly_40_grid_payouts(tmp_path):
+    journal = tmp_path / "matrix-40-payouts.jsonl"
+    engine = MatrixEngine(FileStateStore(journal))
+
+    participant_payouts = []
+    for mint_number in range(1, 42):
+        result = run_mint(engine, mint_number, "A")
+        assert result["status"] == "processed"
+        assert allocation_total(result) <= 150
+        participant_payouts.extend(
+            item["amount_units"]
+            for item in result["payout_intents"]
+            if item["recipient"] == "A"
+        )
+
+    expected = [5] + [15] * 3 + [45] * 9 + [60] * 27
+    assert participant_payouts == expected
+    assert len(participant_payouts) == 40
+    assert sum(participant_payouts) == 2075
+
+    state = engine.store.snapshot("matrix-139-test")
+    assert state["matrix_queue"] == [
+        {"address": "A", "level": 4, "paid": 27}
+    ]
