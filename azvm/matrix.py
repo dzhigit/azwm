@@ -6,6 +6,7 @@ already-verified events supplied by a trusted adapter.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -14,13 +15,145 @@ from typing import Any
 
 from .app import execute_lua
 
+MAX_IDENTIFIER_LENGTH = 256
+MAX_STATE_KEY_LENGTH = 256
+MAX_STATE_STRING_LENGTH = 4096
+MAX_STATE_DEPTH = 16
+MAX_STATE_ITEMS = 2000
+MAX_AMOUNT_UNITS = (2**63) - 1
+RESERVED_STATE_PREFIXES = ("balance:",)
+
 
 class MatrixValidationError(ValueError):
     pass
 
 
+def _validate_identifier(value: Any, error_code: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > MAX_IDENTIFIER_LENGTH
+    ):
+        raise MatrixValidationError(error_code)
+    return value
+
+
+def _validate_json_value(value: Any, *, depth: int = 0, counter: list[int] | None = None) -> None:
+    if counter is None:
+        counter = [0]
+    counter[0] += 1
+    if counter[0] > MAX_STATE_ITEMS or depth > MAX_STATE_DEPTH:
+        raise MatrixValidationError("matrix_state_update_invalid")
+
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, str):
+        if len(value) > MAX_STATE_STRING_LENGTH:
+            raise MatrixValidationError("matrix_state_update_invalid")
+        return
+    if type(value) is int:
+        if abs(value) > MAX_AMOUNT_UNITS:
+            raise MatrixValidationError("matrix_state_update_invalid")
+        return
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise MatrixValidationError("matrix_state_update_invalid")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_json_value(item, depth=depth + 1, counter=counter)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if (
+                not isinstance(key, str)
+                or not key
+                or len(key) > MAX_STATE_KEY_LENGTH
+            ):
+                raise MatrixValidationError("matrix_state_update_invalid")
+            _validate_json_value(item, depth=depth + 1, counter=counter)
+        return
+    raise MatrixValidationError("matrix_state_update_invalid")
+
+
+def _validate_state_updates(updates: Any) -> dict[str, Any]:
+    # Lupa converts an empty Lua table to an empty Python list because it has
+    # no keys from which to infer whether the table is an array or object.
+    if updates == []:
+        updates = {}
+    if not isinstance(updates, dict):
+        raise MatrixValidationError("matrix_result_invalid")
+
+    for key, value in updates.items():
+        if (
+            not isinstance(key, str)
+            or not key
+            or len(key) > MAX_STATE_KEY_LENGTH
+            or key.startswith(RESERVED_STATE_PREFIXES)
+        ):
+            raise MatrixValidationError("matrix_state_update_invalid")
+        _validate_json_value(value)
+    return updates
+
+
+def _validate_allocations(allocations: Any) -> list[dict[str, Any]]:
+    if not isinstance(allocations, list):
+        raise MatrixValidationError("matrix_result_invalid")
+
+    clean: list[dict[str, Any]] = []
+    for item in allocations:
+        if not isinstance(item, dict):
+            raise MatrixValidationError("matrix_allocation_invalid")
+        recipient = item.get("recipient")
+        asset = item.get("asset")
+        amount = item.get("amount_units")
+        if (
+            not isinstance(recipient, str)
+            or not recipient.strip()
+            or len(recipient) > MAX_IDENTIFIER_LENGTH
+        ):
+            raise MatrixValidationError("matrix_recipient_invalid")
+        if (
+            not isinstance(asset, str)
+            or not asset.strip()
+            or len(asset) > MAX_IDENTIFIER_LENGTH
+        ):
+            raise MatrixValidationError("matrix_asset_invalid")
+        if type(amount) is not int or amount <= 0 or amount > MAX_AMOUNT_UNITS:
+            raise MatrixValidationError("matrix_amount_units_invalid")
+        clean.append({
+            "recipient": recipient,
+            "asset": asset,
+            "amount_units": amount,
+        })
+    return clean
+
+
+def _apply_record(
+    state: dict[str, Any],
+    allocations: list[dict[str, Any]],
+    state_updates: dict[str, Any],
+) -> None:
+    # Contract updates cannot write into the engine-owned balance namespace.
+    state.update(state_updates)
+    for item in allocations:
+        key = f"balance:{item['asset']}:{item['recipient']}"
+        current = state.get(key, 0)
+        if type(current) is not int or current < 0:
+            raise RuntimeError("state_balance_invalid")
+        total = current + item["amount_units"]
+        if total > MAX_AMOUNT_UNITS:
+            raise RuntimeError("state_balance_overflow")
+        state[key] = total
+
+
 class FileStateStore:
-    """Per-contract key/value state backed by an fsync'd append-only journal."""
+    """Per-contract key/value state backed by an fsync'd append-only journal.
+
+    A store instance is intended for a single AZVM process. Do not point
+    multiple worker processes at the same journal; use a single writer until
+    a cross-process locking and refresh strategy is implemented.
+    """
 
     def __init__(self, journal_path: str | Path):
         self.journal_path = Path(journal_path)
@@ -39,26 +172,26 @@ class FileStateStore:
                     raise RuntimeError(f"state_journal_truncated:{line_number}")
                 try:
                     record = json.loads(raw)
-                    contract_id = record["contract_id"]
-                    event_id = record["event_id"]
-                    updates = record["state_updates"]
-                    allocations = record["allocations"]
-                    if not isinstance(contract_id, str) or not contract_id:
+                    if not isinstance(record, dict):
                         raise ValueError
-                    if not isinstance(event_id, str) or not event_id:
+                    contract_id = _validate_identifier(record["contract_id"], "contract_id_invalid")
+                    event_id = _validate_identifier(record["event_id"], "event_id_invalid")
+                    updates = _validate_state_updates(record["state_updates"])
+                    allocations = _validate_allocations(record["allocations"])
+                    recorded_at = record["recorded_at"]
+                    if type(recorded_at) is not int or recorded_at <= 0:
                         raise ValueError
-                    if not isinstance(updates, dict) or not isinstance(allocations, list):
-                        raise ValueError
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError, MatrixValidationError) as exc:
                     raise RuntimeError(f"state_journal_invalid:{line_number}") from exc
+
                 processed = self._processed.setdefault(contract_id, set())
                 if event_id in processed:
                     raise RuntimeError(f"state_journal_duplicate_event:{line_number}")
                 state = self._states.setdefault(contract_id, {})
-                state.update(updates)
-                for item in allocations:
-                    key = f"balance:{item['asset']}:{item['recipient']}"
-                    state[key] = state.get(key, 0) + item["amount_units"]
+                try:
+                    _apply_record(state, allocations, updates)
+                except RuntimeError as exc:
+                    raise RuntimeError(f"state_journal_invalid:{line_number}") from exc
                 processed.add(event_id)
 
     def snapshot(self, contract_id: str) -> dict[str, Any]:
@@ -76,18 +209,27 @@ class FileStateStore:
         allocations: list[dict[str, Any]],
         state_updates: dict[str, Any],
     ) -> dict[str, Any]:
+        contract_id = _validate_identifier(contract_id, "contract_id_invalid")
+        event_id = _validate_identifier(event_id, "event_id_invalid")
+        clean_allocations = _validate_allocations(allocations)
+        clean_updates = _validate_state_updates(state_updates)
+
         with self._lock:
             if self.has_processed(contract_id, event_id):
                 return {"status": "duplicate", "event_id": event_id}
 
+            state = self._states.get(contract_id, {})
+            next_state = dict(state)
+            _apply_record(next_state, clean_allocations, clean_updates)
+
             record = {
                 "contract_id": contract_id,
                 "event_id": event_id,
-                "allocations": allocations,
-                "state_updates": state_updates,
+                "allocations": clean_allocations,
+                "state_updates": clean_updates,
                 "recorded_at": int(time.time()),
             }
-            encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n").encode()
+            encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n").encode()
             fd = os.open(self.journal_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
                 with os.fdopen(fd, "ab", closefd=False) as stream:
@@ -97,13 +239,9 @@ class FileStateStore:
             finally:
                 os.close(fd)
 
-            state = self._states.setdefault(contract_id, {})
-            state.update(state_updates)
-            for item in allocations:
-                key = f"balance:{item['asset']}:{item['recipient']}"
-                state[key] = state.get(key, 0) + item["amount_units"]
+            self._states[contract_id] = next_state
             self._processed.setdefault(contract_id, set()).add(event_id)
-            return {"status": "processed", "event_id": event_id, "state": dict(state)}
+            return {"status": "processed", "event_id": event_id, "state": dict(next_state)}
 
 
 class MatrixEngine:
@@ -122,44 +260,9 @@ class MatrixEngine:
     def _validate_result(result: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         if not isinstance(result, dict) or result.get("accepted") is not True:
             raise MatrixValidationError("matrix_event_rejected")
-        allocations = result.get("allocations", [])
-        updates = result.get("state_updates", {})
-        # Lupa converts an empty Lua table to an empty Python list because it has
-        # no keys from which to infer whether the table is an array or object.
-        # For this field the contract is explicitly a key/value object, so accept
-        # only that ambiguous empty-list case and normalize it to an empty dict.
-        if updates == []:
-            updates = {}
-        if not isinstance(allocations, list) or not isinstance(updates, dict):
-            raise MatrixValidationError("matrix_result_invalid")
-
-        clean_allocations = []
-        for item in allocations:
-            if not isinstance(item, dict):
-                raise MatrixValidationError("matrix_allocation_invalid")
-            recipient = item.get("recipient")
-            asset = item.get("asset")
-            amount = item.get("amount_units")
-            if not isinstance(recipient, str) or not recipient.strip():
-                raise MatrixValidationError("matrix_recipient_invalid")
-            if not isinstance(asset, str) or not asset.strip():
-                raise MatrixValidationError("matrix_asset_invalid")
-            if type(amount) is not int or amount <= 0:
-                raise MatrixValidationError("matrix_amount_units_invalid")
-            clean_allocations.append({
-                "recipient": recipient,
-                "asset": asset,
-                "amount_units": amount,
-            })
-
-        for key, value in updates.items():
-            if not isinstance(key, str) or not key or not isinstance(value, (str, int, float, bool, type(None), list, dict)):
-                raise MatrixValidationError("matrix_state_update_invalid")
-            try:
-                json.dumps(value, allow_nan=False)
-            except (TypeError, ValueError) as exc:
-                raise MatrixValidationError("matrix_state_update_invalid") from exc
-        return clean_allocations, updates
+        allocations = _validate_allocations(result.get("allocations", []))
+        updates = _validate_state_updates(result.get("state_updates", {}))
+        return allocations, updates
 
     def process_event(
         self,
@@ -168,10 +271,8 @@ class MatrixEngine:
         script: str,
         event: dict[str, Any],
     ) -> dict[str, Any]:
-        if not isinstance(contract_id, str) or not contract_id.strip():
-            raise MatrixValidationError("contract_id_invalid")
-        if not isinstance(event_id, str) or not event_id.strip():
-            raise MatrixValidationError("event_id_invalid")
+        contract_id = _validate_identifier(contract_id, "contract_id_invalid")
+        event_id = _validate_identifier(event_id, "event_id_invalid")
         if not isinstance(event, dict):
             raise MatrixValidationError("event_must_be_object")
 
