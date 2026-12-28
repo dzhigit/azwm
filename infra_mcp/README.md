@@ -26,11 +26,19 @@ Optional configuration:
 
 The manual workflow `.github/workflows/deploy-infra-mcp.yml` expects three repository Actions secrets:
 
-- `FLY_API_TOKEN` — deployment credential for the separate connector app.
+- `FLY_INFRA_DEPLOY_TOKEN` — app-scoped deployment credential for `altyngroup-infra-mcp` (separate from AZVM's existing token).
 - `FLY_READONLY_API_TOKEN` — runtime read-only Fly credential.
 - `MCP_ACCESS_TOKEN` — private MCP endpoint credential.
 
-The Fly app `altyngroup-infra-mcp` must be created in organization `zer-768` before the first manual deployment. No deployment is triggered by a push.
+Create the Fly app once in organization `zer-768`, then create an app-scoped deploy token and a separate org read-only token:
+
+```sh
+fly apps create altyngroup-infra-mcp --org zer-768
+fly tokens create deploy --app altyngroup-infra-mcp --name altyngroup-infra-mcp-ci --expiry 720h
+fly tokens create readonly --name altyngroup-infra-readonly --expiry 720h
+```
+
+Select the `zer-768` organization if prompted for the read-only token. Save the resulting credentials as the three GitHub Actions secrets above; do not paste tokens into chat. The existing `FLY_API_TOKEN` for AZVM is not reused. No deployment is triggered by a push.
 
 ## Endpoint
 
