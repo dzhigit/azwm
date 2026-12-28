@@ -129,6 +129,37 @@ def _validate_allocations(allocations: Any) -> list[dict[str, Any]]:
     return clean
 
 
+def _validate_allocation_budget(
+    allocations: list[dict[str, Any]],
+    budget: Any,
+) -> dict[str, int]:
+    if not isinstance(budget, dict) or not budget:
+        raise MatrixValidationError("matrix_allocation_budget_invalid")
+
+    clean_budget: dict[str, int] = {}
+    for asset, amount in budget.items():
+        if (
+            not isinstance(asset, str)
+            or not asset.strip()
+            or len(asset) > MAX_IDENTIFIER_LENGTH
+            or type(amount) is not int
+            or amount <= 0
+            or amount > MAX_AMOUNT_UNITS
+        ):
+            raise MatrixValidationError("matrix_allocation_budget_invalid")
+        clean_budget[asset] = amount
+
+    totals: dict[str, int] = {}
+    for item in allocations:
+        asset = item["asset"]
+        if asset not in clean_budget:
+            raise MatrixValidationError("matrix_allocation_exceeds_budget")
+        totals[asset] = totals.get(asset, 0) + item["amount_units"]
+        if totals[asset] > clean_budget[asset]:
+            raise MatrixValidationError("matrix_allocation_exceeds_budget")
+    return clean_budget
+
+
 def _apply_record(
     state: dict[str, Any],
     allocations: list[dict[str, Any]],
@@ -270,6 +301,8 @@ class MatrixEngine:
         event_id: str,
         script: str,
         event: dict[str, Any],
+        *,
+        allocation_budget: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         contract_id = _validate_identifier(contract_id, "contract_id_invalid")
         event_id = _validate_identifier(event_id, "event_id_invalid")
@@ -286,4 +319,6 @@ class MatrixEngine:
                 "state": self.store.snapshot(contract_id),
             })
             allocations, updates = self._validate_result(result)
+            if allocation_budget is not None:
+                _validate_allocation_budget(allocations, allocation_budget)
             return self.store.commit(contract_id, event_id, allocations, updates)

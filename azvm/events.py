@@ -1,0 +1,93 @@
+"""Trusted-adapter boundary for verified incoming chain events.
+
+This module does not verify blockchain proofs or query ZeroChain. A chain
+adapter must construct VerifiedIncomingEvent only after checking transaction
+inclusion, recipient, asset, amount, and the configured finality policy.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from .matrix import MAX_AMOUNT_UNITS, MatrixEngine, MatrixValidationError, _validate_identifier
+from .registry import ContractAddressRegistry
+
+
+class IncomingEventError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class VerifiedIncomingEvent:
+    event_id: str
+    tx_id: str
+    chain: str
+    network: str
+    to_address: str
+    asset: str
+    amount_units: int
+    finalized: bool
+
+
+class IncomingEventProcessor:
+    """Routes adapter-verified payments to the contract bound to their address."""
+
+    def __init__(self, registry: ContractAddressRegistry, engine: MatrixEngine):
+        self.registry = registry
+        self.engine = engine
+
+    def process(
+        self,
+        incoming: VerifiedIncomingEvent,
+        *,
+        script: str,
+    ) -> dict[str, Any]:
+        if not isinstance(incoming, VerifiedIncomingEvent):
+            raise IncomingEventError("verified_event_required")
+        if incoming.finalized is not True:
+            raise IncomingEventError("incoming_event_not_finalized")
+
+        try:
+            event_id = _validate_identifier(incoming.event_id, "event_id_invalid")
+            tx_id = _validate_identifier(incoming.tx_id, "tx_id_invalid")
+            chain = _validate_identifier(incoming.chain, "chain_invalid")
+            network = _validate_identifier(incoming.network, "network_invalid")
+            address = _validate_identifier(incoming.to_address, "address_invalid")
+            asset = _validate_identifier(incoming.asset, "asset_invalid")
+        except MatrixValidationError as exc:
+            raise IncomingEventError(str(exc)) from exc
+
+        if (
+            type(incoming.amount_units) is not int
+            or incoming.amount_units <= 0
+            or incoming.amount_units > MAX_AMOUNT_UNITS
+        ):
+            raise IncomingEventError("incoming_amount_invalid")
+
+        registration = self.registry.resolve(
+            chain=chain,
+            network=network,
+            address=address,
+        )
+        if registration is None:
+            raise IncomingEventError("contract_address_unknown")
+
+        event = {
+            "tx_id": tx_id,
+            "chain": chain,
+            "network": network,
+            "to_address": address,
+            "asset": asset,
+            "amount_units": incoming.amount_units,
+            "finalized": True,
+        }
+        try:
+            return self.engine.process_event(
+                registration["contract_id"],
+                event_id,
+                script,
+                event,
+                allocation_budget={asset: incoming.amount_units},
+            )
+        except MatrixValidationError as exc:
+            raise IncomingEventError(str(exc)) from exc
