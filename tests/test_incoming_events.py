@@ -122,11 +122,13 @@ def test_incoming_event_processing_is_idempotent(tmp_path):
     assert engine.store.snapshot("contract-A")["balance:ZER:recipient-A"] == 1500
 
 
-
 def test_source_chain_metadata_is_persisted_and_recovered(tmp_path):
     processor, engine, script = setup_processor(tmp_path)
+    tx_id = "ab" * 32
     event = incoming(
-        block_hash="ab" * 32,
+        event_id=f"{tx_id}:0",
+        tx_id=tx_id,
+        block_hash="cd" * 32,
         block_height=500_000,
         confirmations=12,
         output_index=0,
@@ -136,23 +138,41 @@ def test_source_chain_metadata_is_persisted_and_recovered(tmp_path):
 
     record = json.loads((tmp_path / "state.jsonl").read_text().splitlines()[0])
     assert record["source_event"] == {
-        "tx_id": "tx-1",
+        "tx_id": tx_id,
         "chain": "ZeroChain",
         "network": "mainnet",
         "to_address": "t1contract",
         "asset": "ZER",
         "amount_units": 1500,
         "finalized": True,
-        "block_hash": "ab" * 32,
+        "block_hash": "cd" * 32,
         "block_height": 500_000,
         "confirmations": 12,
         "output_index": 0,
-        "event_id": "tx-1:out-0",
+        "event_id": f"{tx_id}:0",
     }
 
     recovered = FileStateStore(tmp_path / "state.jsonl")
     assert recovered.snapshot("contract-A") == engine.store.snapshot("contract-A")
-    assert recovered.has_processed("contract-A", "tx-1:out-0")
+    assert recovered.has_processed("contract-A", f"{tx_id}:0")
+
+
+def test_chain_event_id_must_bind_exact_transaction_output(tmp_path):
+    processor, engine, script = setup_processor(tmp_path)
+    tx_id = "ab" * 32
+    event = incoming(
+        event_id=f"{tx_id}:1",
+        tx_id=tx_id,
+        block_hash="cd" * 32,
+        block_height=500_000,
+        confirmations=12,
+        output_index=0,
+    )
+
+    with pytest.raises(IncomingEventError, match="incoming_event_id_mismatch"):
+        processor.process(event, script=script)
+
+    assert engine.store.snapshot("contract-A") == {}
 
 
 def test_partial_chain_metadata_is_rejected(tmp_path):
