@@ -6,6 +6,7 @@ on:
       - GPT/lua-runtime-github-ci
     paths:
       - "azvm/**"
+      - "contracts/**"
       - "tests/**"
       - "Dockerfile.azvm"
       - ".github/workflows/test-azvm.yml"
