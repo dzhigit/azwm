@@ -53,13 +53,13 @@ def test_first_three_mints_follow_1_3_9_progression_and_balance(tmp_path):
     mint3 = run_mint(engine, 3, "C")
     assert mint3["status"] == "processed"
     assert [(p["recipient"], p["amount_units"]) for p in mint3["payout_intents"]] == [
-        ("R3", 15), ("A", 5), ("B", 5)
+        ("R3", 15), ("A", 10), ("B", 5)
     ]
-    assert mint3["state"]["last_mint"]["matrix_paid"] == 10
-    assert mint3["state"]["last_mint"]["system_retained"] == 125
+    assert mint3["state"]["last_mint"]["matrix_paid"] == 15
+    assert mint3["state"]["last_mint"]["system_retained"] == 120
     assert mint3["state"]["matrix_queue"] == [
         {"address": "A", "level": 2, "paid": 1},
-        {"address": "B", "level": 2, "paid": 0},
+        {"address": "B", "level": 2, "paid": 1},
         {"address": "C", "level": 1, "paid": 0},
     ]
 
@@ -67,8 +67,8 @@ def test_first_three_mints_follow_1_3_9_progression_and_balance(tmp_path):
     assert state["mint_number"] == 3
     assert state["total_minted"] == 450
     assert state["total_referrer"] == 45
-    assert state["total_matrix_paid"] == 15
-    assert state["system_retained"] == 390
+    assert state["total_matrix_paid"] == 20
+    assert state["system_retained"] == 385
     assert state["total_referrer"] + state["total_matrix_paid"] + state["system_retained"] == 450
 
 
