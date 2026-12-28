@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 import multiprocessing
 import queue
@@ -6,7 +7,9 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from lupa import LuaRuntime
+from lupa import LuaMemoryError, LuaRuntime
+
+logger = logging.getLogger("azvm")
 
 app = FastAPI(title="AZVM Runtime", version="0.1.0")
 
@@ -132,14 +135,17 @@ def execute_lua(script: str, input_data: dict[str, Any]):
 def _lua_worker(script, input_data, output):
     try:
         output.put({"ok": True, "result": execute_lua(script, input_data)})
+    except LuaMemoryError:
+        logger.warning("AZVM Lua memory limit exceeded")
+        output.put({"ok": False, "error": "memory_limit_exceeded"})
     except Exception as exc:
         message = str(exc).lower()
         if "instruction_limit_exceeded" in message:
             error = "instruction_limit_exceeded"
-        elif "memory" in message:
-            error = "memory_limit_exceeded"
+            logger.warning("AZVM Lua instruction limit exceeded")
         else:
             error = "lua_execution_failed"
+            logger.exception("AZVM Lua worker execution failed")
         output.put({"ok": False, "error": error})
 
 
@@ -198,3 +204,4 @@ def execute(request: ExecuteRequest):
         }:
             raise HTTPException(status_code=422, detail=message)
         raise HTTPException(status_code=422, detail="lua_execution_failed")
+}
