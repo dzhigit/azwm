@@ -1,0 +1,39 @@
+# AltynGroup Infrastructure MCP
+
+A private, read-only MCP server for inspecting explicitly allowlisted Fly.io applications.
+
+## Tools
+
+- `list_allowed_apps`
+- `get_app_status`
+- `list_machines`
+- `get_app_logs` (bounded recent batch; Fly's logs HTTP endpoint is undocumented)
+- `list_deployments`
+- `get_deployment_diagnosis`
+
+The connector does not implement deployment, stop, restart, machine mutation, secret access, or arbitrary URL proxy tools. Log and diagnosis content is untrusted and may contain sensitive output.
+
+## Required runtime secrets
+
+- `FLY_READONLY_API_TOKEN` — a Fly token with read access only to the required app(s). Do not reuse a deploy or organization-admin token.
+- `MCP_ACCESS_TOKEN` — a long random bearer token used by the MCP HTTP endpoint.
+
+Optional configuration:
+
+- `FLY_ALLOWED_APPS` — comma-separated allowlist. Defaults to `altynka-azvm`.
+
+## GitHub Actions
+
+The manual workflow `.github/workflows/deploy-infra-mcp.yml` expects three repository Actions secrets:
+
+- `FLY_API_TOKEN` — deployment credential for the separate connector app.
+- `FLY_READONLY_API_TOKEN` — runtime read-only Fly credential.
+- `MCP_ACCESS_TOKEN` — private MCP endpoint credential.
+
+The Fly app `altyngroup-infra-mcp` must be created in organization `zer-768` before the first manual deployment. No deployment is triggered by a push.
+
+## Endpoint
+
+After deployment, the MCP Streamable HTTP endpoint is `https://altyngroup-infra-mcp.fly.dev/mcp`. The unauthenticated health endpoint is `/health`; all MCP requests require `Authorization: Bearer <MCP_ACCESS_TOKEN>`.
+
+Do not expose the connector publicly without authentication. Do not add apps to the allowlist without explicit approval.
