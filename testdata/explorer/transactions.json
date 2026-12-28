@@ -1,0 +1,79 @@
+{
+  "schema_version": "azvm-explorer-fixture/1",
+  "simulated": true,
+  "generated_for": "D3 explorer prototype",
+  "asset": {
+    "symbol": "ZER",
+    "decimals": 8,
+    "base_unit": "satoshi"
+  },
+  "network": "simulation",
+  "minimum_output_units": 54,
+  "transactions": [
+    {
+      "id": "sim-mint-0001",
+      "txid": null,
+      "type": "mint_in",
+      "status": "simulated",
+      "simulated": true,
+      "timestamp": null,
+      "block": {
+        "height": null,
+        "hash": null,
+        "confirmations": 0
+      },
+      "from": [
+        {
+          "address": "source-wallet",
+          "amount_units": 150
+        }
+      ],
+      "to": [
+        {
+          "address": "azvm-matrix-entry",
+          "amount_units": 150
+        }
+      ],
+      "amount_units": 150,
+      "amount": "0.00000150",
+      "fee_units": 0,
+      "fee": "0",
+      "explorer_url": null,
+      "note": "Synthetic fixture only; no on-chain transaction exists."
+    }
+  ],
+  "allocations": [
+    {
+      "id": "sim-alloc-ref-0001",
+      "source_transaction_id": "sim-mint-0001",
+      "type": "referral_share",
+      "recipient": "referrer-pending",
+      "amount_units": 15,
+      "amount": "0.00000015",
+      "percent": 10,
+      "status": "simulated_pending",
+      "on_chain_transaction_id": null
+    },
+    {
+      "id": "sim-alloc-matrix-0001",
+      "source_transaction_id": "sim-mint-0001",
+      "type": "matrix_pool",
+      "recipient": "matrix-pool",
+      "amount_units": 135,
+      "amount": "0.00000135",
+      "percent": 90,
+      "status": "awaiting_matrix_rules",
+      "on_chain_transaction_id": null,
+      "note": "No cell-level distribution is asserted until the original matrix rules are recovered."
+    }
+  ],
+  "payout_candidates": [],
+  "validation": {
+    "input_total_units": 150,
+    "allocated_total_units": 150,
+    "balanced": true,
+    "minimum_output_units": 54,
+    "outputs_below_minimum_blocked": true,
+    "broadcast": false
+  }
+}
