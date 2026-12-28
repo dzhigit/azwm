@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from azvm.app import app
@@ -205,20 +207,19 @@ def test_contract_without_execute_entrypoint_is_rejected():
 
 
 
+
+TRANSFER_AMOUNT_CONTRACT = (
+    Path(__file__).resolve().parents[1]
+    / "contracts"
+    / "examples"
+    / "transfer_amount.lua"
+).read_text(encoding="utf-8")
+
+
 def test_transfer_amount_contract_accepts_positive_amount():
-    script = """
-    function execute(input)
-        local amount = input.amount
-        if type(amount) ~= "number" or amount <= 0 or amount ~= amount
-            or amount == math.huge or amount == -math.huge then
-            return { valid = false, error = "amount_must_be_positive_finite_number" }
-        end
-        return { valid = true, amount = amount, status = "ready_for_transfer" }
-    end
-    """
     response = client.post(
         "/execute",
-        json={"script": script, "input": {"amount": 12.5}},
+        json={"script": TRANSFER_AMOUNT_CONTRACT, "input": {"amount": 12.5}},
     )
 
     assert response.status_code == 200
@@ -230,18 +231,11 @@ def test_transfer_amount_contract_accepts_positive_amount():
 
 
 def test_transfer_amount_contract_rejects_invalid_amounts():
-    script = """
-    function execute(input)
-        local amount = input.amount
-        if type(amount) ~= "number" or amount <= 0 or amount ~= amount
-            or amount == math.huge or amount == -math.huge then
-            return { valid = false, error = "amount_must_be_positive_finite_number" }
-        end
-        return { valid = true, amount = amount }
-    end
-    """
     for input_data in ({}, {"amount": 0}, {"amount": -1}, {"amount": "10"}):
-        response = client.post("/execute", json={"script": script, "input": input_data})
+        response = client.post(
+            "/execute",
+            json={"script": TRANSFER_AMOUNT_CONTRACT, "input": input_data},
+        )
         assert response.status_code == 200
         assert response.json()["result"] == {
             "valid": False,
