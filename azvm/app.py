@@ -68,7 +68,8 @@ def lua_to_json(value, depth=0, seen=None, budget=None):
                 result[key - 1] = lua_to_json(item, depth + 1, seen, budget)
         else:
             result = {
-                str(key): lua_to_json(item, depth + 1, seen, budget)
+                ("true" if key is True else "false" if key is False else str(key)):
+                    lua_to_json(item, depth + 1, seen, budget)
                 for key, item in items
             }
         seen.remove(identity)
@@ -152,7 +153,7 @@ def _lua_worker(script, input_data, output):
 
 def execute_isolated(script, input_data):
     # A separate Linux process enforces a hard wall-time limit for each execution.
-    context = multiprocessing.get_context("fork")
+    context = multiprocessing.get_context("spawn")
     output = context.Queue(maxsize=1)
     process = context.Process(target=_lua_worker, args=(script, input_data, output))
     process.start()
