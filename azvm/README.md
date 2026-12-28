@@ -94,8 +94,23 @@ AZVM worker processes against the same journal file; the current locking is
 process-local. A cross-process locking and refresh strategy is required before
 multi-worker or horizontally scaled use.
 
-This is an internal foundation only: no public event-ingestion endpoint,
-blockchain listener, address verification, wallet key access, signing, or fund
-transfer is enabled. A trusted chain adapter and authenticated ingestion
-boundary must be designed separately before real incoming transactions can
-be processed.
+## ZeroChain verification boundary
+
+The read-only ZeroChain Insight adapter lives in `azvm.chain`. It checks node
+index sync, mainnet/testnet identity, transaction details, mined block,
+main-chain membership, confirmation depth, canonical block hash at the
+transaction height, exact transparent recipient output, and integer satoshi
+amount. The minimum confirmation count is mandatory configuration; it is an
+AZVM risk policy, not a consensus constant.
+
+When an incoming event is committed, the journal stores the source transaction
+metadata (txid, output index, address, asset, amount, network, block hash,
+height and confirmations) beside the Lua result and payout intents. Older
+journal records remain readable.
+
+This is still not production authorization for real transfers. The current
+adapter queries one Insight service only; before payouts, the same transaction
+and canonical block must also be checked against a second independently
+operated ZeroChain full node or direct node RPC. There is no public
+event-ingestion endpoint, authenticated adapter boundary, signing, or fund
+transfer. See `docs/zerochain-transaction-verification.md`.

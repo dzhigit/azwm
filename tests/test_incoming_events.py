@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from azvm.events import (
@@ -118,3 +120,42 @@ def test_incoming_event_processing_is_idempotent(tmp_path):
     assert first["status"] == "processed"
     assert second == {"status": "duplicate", "event_id": "tx-1:out-0"}
     assert engine.store.snapshot("contract-A")["balance:ZER:recipient-A"] == 1500
+
+
+
+def test_source_chain_metadata_is_persisted_and_recovered(tmp_path):
+    processor, engine, script = setup_processor(tmp_path)
+    event = incoming(
+        block_hash="ab" * 32,
+        block_height=500_000,
+        confirmations=12,
+        output_index=0,
+    )
+
+    processor.process(event, script=script)
+
+    record = json.loads((tmp_path / "state.jsonl").read_text().splitlines()[0])
+    assert record["source_event"] == {
+        "tx_id": "tx-1",
+        "chain": "ZeroChain",
+        "network": "mainnet",
+        "to_address": "t1contract",
+        "asset": "ZER",
+        "amount_units": 1500,
+        "finalized": True,
+        "block_hash": "ab" * 32,
+        "block_height": 500_000,
+        "confirmations": 12,
+        "output_index": 0,
+        "event_id": "tx-1:out-0",
+    }
+
+    recovered = FileStateStore(tmp_path / "state.jsonl")
+    assert recovered.snapshot("contract-A") == engine.store.snapshot("contract-A")
+    assert recovered.has_processed("contract-A", "tx-1:out-0")
+
+
+def test_partial_chain_metadata_is_rejected(tmp_path):
+    processor, _, script = setup_processor(tmp_path)
+    with pytest.raises(IncomingEventError, match="incoming_chain_metadata_invalid"):
+        processor.process(incoming(block_hash="ab" * 32), script=script)
