@@ -55,3 +55,17 @@ fly deploy --config fly.azvm.toml
 
 The existing `fly.toml` continues to describe the separate `altynka-agent`
 application. Do not deploy AZVM with the default config.
+
+## Initial Matrix Engine
+
+The internal `azvm.matrix` module introduces the first event-processing slice:
+
+1. A trusted adapter supplies an already-verified event and a stable event ID.
+2. The Lua contract receives the event, event ID, and a read-only state snapshot.
+3. The contract returns `accepted`, integer-unit `allocations`, and optional `state_updates`.
+4. AZVM validates the result and appends one journal record before applying it to in-memory state.
+5. Repeated `contract_id + event_id` pairs are ignored, preventing duplicate crediting.
+
+State is partitioned by contract. Allocation amounts must be positive integers in the smallest asset unit; floating-point token amounts are deliberately rejected. The journal is append-only and fsync'd. On startup, AZVM replays it to reconstruct state and fails closed on malformed or truncated records.
+
+This is an internal foundation only: no public event-ingestion endpoint, blockchain listener, address verification, wallet key access, signing, or fund transfer is enabled. A trusted chain adapter and authenticated ingestion boundary must be designed separately before real incoming transactions can be processed.
