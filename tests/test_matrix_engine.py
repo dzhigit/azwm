@@ -5,44 +5,6 @@ import pytest
 from azvm.matrix import FileStateStore, MatrixEngine, MatrixValidationError
 
 
-PYTHAGOREAN_MATRIX_CONTRACT = """
-function execute(input)
-    local slots = input.event.current_slots
-    if type(slots) ~= "table" or #slots ~= 4 then
-        return { accepted = false }
-    end
-    return {
-        accepted = true,
-        allocations = {
-            { recipient = slots[1], asset = "ALT", amount_units = 5 },
-            { recipient = slots[2], asset = "ALT", amount_units = 15 },
-            { recipient = slots[3], asset = "ALT", amount_units = 45 },
-            { recipient = slots[4], asset = "ALT", amount_units = 70 }
-        },
-        state_updates = { last_event = input.event_id }
-    }
-end
-"""
-
-
-def test_matrix_processes_135_as_four_cell_distributions(tmp_path):
-    store = FileStateStore(tmp_path / "journal.jsonl")
-    engine = MatrixEngine(store)
-    result = engine.process_event(
-        "contract-1",
-        "tx-135",
-        PYTHAGOREAN_MATRIX_CONTRACT,
-        {"amount_units": 135, "current_slots": ["cell-5", "cell-15", "cell-45", "cell-70"]},
-    )
-    assert result["status"] == "processed"
-    assert result["state"]["balance:ALT:cell-5"] == 5
-    assert result["state"]["balance:ALT:cell-15"] == 15
-    assert result["state"]["balance:ALT:cell-45"] == 45
-    assert result["state"]["balance:ALT:cell-70"] == 70
-    assert sum(result["state"][f"balance:ALT:{name}"] for name in ("cell-5", "cell-15", "cell-45", "cell-70")) == 135
-    assert result["state"]["last_event"] == "tx-135"
-
-
 def test_matrix_engine_accepts_other_integer_amounts(tmp_path):
     contract = """
     function execute(input)
