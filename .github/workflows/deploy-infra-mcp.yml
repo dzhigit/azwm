@@ -16,7 +16,7 @@ jobs:
 
       - name: Validate required secrets
         env:
-          FLY_INFRA_DEPLOY_TOKEN: ${{ secrets.FLY_INFRA_DEPLOY_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_INFRA_DEPLOY_TOKEN }}
           FLY_READONLY_API_TOKEN: ${{ secrets.FLY_READONLY_API_TOKEN }}
           MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
         run: |
