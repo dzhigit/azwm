@@ -61,7 +61,7 @@ def test_recovery_rejects_tampered_payout_intent_record(tmp_path):
     MatrixEngine(store).process_event("contract-A", "event-1", CONTRACT, {})
     records = [json.loads(line) for line in path.read_text().splitlines()]
     records[0]["payout_intents"][0]["amount_units"] = 999
-    path.write_text("".join(json.dumps(item, separators=(",", ":")) + "\\n" for item in records))
+    path.write_text("".join(json.dumps(item, separators=(",", ":")) + "\n" for item in records))
 
     try:
         FileStateStore(path)
