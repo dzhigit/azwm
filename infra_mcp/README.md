@@ -45,3 +45,16 @@ Select the `zer-768` organization if prompted for the read-only token. Save the 
 After deployment, the MCP Streamable HTTP endpoint is `https://altyngroup-infra-mcp.fly.dev/mcp`. The unauthenticated health endpoint is `/health`; all MCP requests require `Authorization: Bearer <MCP_ACCESS_TOKEN>`.
 
 Do not expose the connector publicly without authentication. Do not add apps to the allowlist without explicit approval.
+
+
+## Browser dashboard
+
+The same service also exposes a small authenticated read-only dashboard:
+
+- URL: `https://altyngroup-infra-mcp.fly.dev/ui/`
+- Sign in with the existing `MCP_ACCESS_TOKEN` value (the same secret used for MCP bearer authentication).
+- Browser sessions use an HMAC-signed, HttpOnly, Secure, SameSite=Strict cookie and expire after 12 hours.
+- The dashboard shows app status, machine inventory, recent logs (up to 100), and recent deployments (up to 20), refreshing every 30 seconds.
+- The dashboard is limited to the default allowlisted app, `altynka-azvm`. It exposes no mutation operations.
+
+The MCP endpoint remains at `/mcp` and still requires its bearer token. The dashboard does not store the token in browser storage or expose it to page JavaScript.
