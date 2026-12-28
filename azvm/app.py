@@ -204,4 +204,3 @@ def execute(request: ExecuteRequest):
         }:
             raise HTTPException(status_code=422, detail=message)
         raise HTTPException(status_code=422, detail="lua_execution_failed")
-}
