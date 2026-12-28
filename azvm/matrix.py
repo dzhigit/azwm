@@ -5,6 +5,7 @@ already-verified events supplied by a trusted adapter.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -160,6 +161,35 @@ def _validate_allocation_budget(
     return clean_budget
 
 
+def _build_payout_intents(
+    contract_id: str,
+    event_id: str,
+    allocations: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Create deterministic, review-only payout records for committed allocations."""
+    intents: list[dict[str, Any]] = []
+    for index, item in enumerate(allocations):
+        identity = "\\0".join((
+            contract_id,
+            event_id,
+            str(index),
+            item["recipient"],
+            item["asset"],
+            str(item["amount_units"]),
+        ))
+        intent_id = "pi_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        intents.append({
+            "intent_id": intent_id,
+            "contract_id": contract_id,
+            "source_event_id": event_id,
+            "recipient": item["recipient"],
+            "asset": item["asset"],
+            "amount_units": item["amount_units"],
+            "status": "pending_review",
+        })
+    return intents
+
+
 def _apply_record(
     state: dict[str, Any],
     allocations: list[dict[str, Any]],
@@ -192,6 +222,7 @@ class FileStateStore:
         self._lock = threading.RLock()
         self._states: dict[str, dict[str, Any]] = {}
         self._processed: dict[str, set[str]] = {}
+        self._payout_intents: dict[str, list[dict[str, Any]]] = {}
         self._recover()
 
     def _recover(self) -> None:
@@ -209,6 +240,9 @@ class FileStateStore:
                     event_id = _validate_identifier(record["event_id"], "event_id_invalid")
                     updates = _validate_state_updates(record["state_updates"])
                     allocations = _validate_allocations(record["allocations"])
+                    payout_intents = _build_payout_intents(contract_id, event_id, allocations)
+                    if "payout_intents" in record and record["payout_intents"] != payout_intents:
+                        raise ValueError
                     recorded_at = record["recorded_at"]
                     if type(recorded_at) is not int or recorded_at <= 0:
                         raise ValueError
@@ -224,6 +258,7 @@ class FileStateStore:
                 except RuntimeError as exc:
                     raise RuntimeError(f"state_journal_invalid:{line_number}") from exc
                 processed.add(event_id)
+                self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
 
     def snapshot(self, contract_id: str) -> dict[str, Any]:
         with self._lock:
@@ -232,6 +267,11 @@ class FileStateStore:
     def has_processed(self, contract_id: str, event_id: str) -> bool:
         with self._lock:
             return event_id in self._processed.get(contract_id, set())
+
+    def payout_intents(self, contract_id: str) -> list[dict[str, Any]]:
+        """Return a copy of all persisted payout intents for one contract."""
+        with self._lock:
+            return [dict(item) for item in self._payout_intents.get(contract_id, [])]
 
     def commit(
         self,
@@ -244,6 +284,7 @@ class FileStateStore:
         event_id = _validate_identifier(event_id, "event_id_invalid")
         clean_allocations = _validate_allocations(allocations)
         clean_updates = _validate_state_updates(state_updates)
+        payout_intents = _build_payout_intents(contract_id, event_id, clean_allocations)
 
         with self._lock:
             if self.has_processed(contract_id, event_id):
@@ -258,6 +299,7 @@ class FileStateStore:
                 "event_id": event_id,
                 "allocations": clean_allocations,
                 "state_updates": clean_updates,
+                "payout_intents": payout_intents,
                 "recorded_at": int(time.time()),
             }
             encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n").encode()
@@ -272,7 +314,13 @@ class FileStateStore:
 
             self._states[contract_id] = next_state
             self._processed.setdefault(contract_id, set()).add(event_id)
-            return {"status": "processed", "event_id": event_id, "state": dict(next_state)}
+            self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
+            return {
+                "status": "processed",
+                "event_id": event_id,
+                "state": dict(next_state),
+                "payout_intents": [dict(item) for item in payout_intents],
+            }
 
 
 class MatrixEngine:
