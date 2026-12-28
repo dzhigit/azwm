@@ -236,6 +236,29 @@ class FileStateStore:
                     record = json.loads(raw)
                     if not isinstance(record, dict):
                         raise ValueError
+                    record_type = record.get("record_type", "event")
+                    if record_type == "payout_status":
+                        contract_id = _validate_identifier(record["contract_id"], "contract_id_invalid")
+                        intent_id = _validate_identifier(record["intent_id"], "payout_intent_id_invalid")
+                        status = record["status"]
+                        actor = _validate_identifier(record["actor"], "payout_actor_invalid")
+                        note = record.get("note", "")
+                        recorded_at = record["recorded_at"]
+                        if status not in {"approved", "rejected"} or not isinstance(note, str) or len(note) > 500:
+                            raise ValueError
+                        if type(recorded_at) is not int or recorded_at <= 0:
+                            raise ValueError
+                        intents = self._payout_intents.get(contract_id, [])
+                        target = next((item for item in intents if item["intent_id"] == intent_id), None)
+                        if target is None or target["status"] != "pending_review":
+                            raise ValueError
+                        target["status"] = status
+                        target["status_updated_at"] = recorded_at
+                        target["decision_by"] = actor
+                        target["decision_note"] = note
+                        continue
+                    if record_type != "event":
+                        raise ValueError
                     contract_id = _validate_identifier(record["contract_id"], "contract_id_invalid")
                     event_id = _validate_identifier(record["event_id"], "event_id_invalid")
                     updates = _validate_state_updates(record["state_updates"])
@@ -272,6 +295,65 @@ class FileStateStore:
         """Return a copy of all persisted payout intents for one contract."""
         with self._lock:
             return [dict(item) for item in self._payout_intents.get(contract_id, [])]
+
+    def update_payout_status(
+        self,
+        contract_id: str,
+        intent_id: str,
+        status: str,
+        *,
+        actor: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Append an audited approval/rejection; never sends or signs funds."""
+        contract_id = _validate_identifier(contract_id, "contract_id_invalid")
+        intent_id = _validate_identifier(intent_id, "payout_intent_id_invalid")
+        actor = _validate_identifier(actor, "payout_actor_invalid")
+        if status not in {"approved", "rejected"}:
+            raise MatrixValidationError("payout_status_invalid")
+        if not isinstance(note, str) or len(note) > 500:
+            raise MatrixValidationError("payout_note_invalid")
+
+        with self._lock:
+            target = next(
+                (item for item in self._payout_intents.get(contract_id, [])
+                 if item["intent_id"] == intent_id),
+                None,
+            )
+            if target is None:
+                raise MatrixValidationError("payout_intent_not_found")
+            if target["status"] == status:
+                return {"status": "duplicate", "payout_intent": dict(target)}
+            if target["status"] != "pending_review":
+                raise MatrixValidationError("payout_status_transition_invalid")
+
+            recorded_at = int(time.time())
+            record = {
+                "record_type": "payout_status",
+                "contract_id": contract_id,
+                "intent_id": intent_id,
+                "status": status,
+                "actor": actor,
+                "note": note,
+                "recorded_at": recorded_at,
+            }
+            encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\\n").encode()
+            fd = os.open(self.journal_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                with os.fdopen(fd, "ab", closefd=False) as stream:
+                    stream.write(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            finally:
+                os.close(fd)
+
+            target.update({
+                "status": status,
+                "status_updated_at": recorded_at,
+                "decision_by": actor,
+                "decision_note": note,
+            })
+            return {"status": "updated", "payout_intent": dict(target)}
 
     def commit(
         self,
