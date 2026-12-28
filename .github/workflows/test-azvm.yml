@@ -1,0 +1,57 @@
+name: Test AZVM
+
+on:
+  push:
+    branches:
+      - GPT/lua-runtime-github-ci
+    paths:
+      - "azvm/**"
+      - "tests/**"
+      - "Dockerfile.azvm"
+      - ".github/workflows/test-azvm.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "azvm/**"
+      - "tests/**"
+      - "Dockerfile.azvm"
+      - ".github/workflows/test-azvm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azvm-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Runtime tests and container build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            azvm/requirements.txt
+            azvm/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r azvm/requirements.txt -r azvm/requirements-dev.txt
+
+      - name: Run AZVM tests
+        run: python -m pytest -q
+
+      - name: Build AZVM container
+        run: docker build --file Dockerfile.azvm --tag azvm:ci .
