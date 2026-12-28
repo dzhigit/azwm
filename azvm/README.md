@@ -34,8 +34,10 @@ The request's `input` object is exposed as a Lua table (for example,
 
 The prototype removes Lua access to `io`, `os`, `package`, `debug`,
 `coroutine`, dynamic loading, and garbage-collector controls. It applies
-per-execution memory and instruction limits, caps request sizes, and runs
-as a non-root container user.
+per-execution memory and instruction limits, caps request sizes, limits the
+service to two concurrent executions, and runs as a non-root container user.
+When both execution slots are occupied, the API responds with HTTP 503 and a
+`Retry-After: 1` header.
 
 This is an experimental sandbox, not a security-audited environment. Do not
 execute untrusted production contracts or authorize real asset transfers yet.
