@@ -1,0 +1,200 @@
+import json
+import math
+import multiprocessing
+import queue
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from lupa import LuaRuntime
+
+app = FastAPI(title="AZVM Runtime", version="0.1.0")
+
+MAX_SCRIPT_BYTES = 64 * 1024
+MAX_INPUT_BYTES = 64 * 1024
+LUA_MEMORY_BYTES = 8 * 1024 * 1024
+MAX_INSTRUCTIONS = 200_000
+EXECUTION_TIMEOUT_SECONDS = 2.0
+MAX_RESULT_DEPTH = 16
+MAX_RESULT_ITEMS = 2_000
+
+
+class ExecuteRequest(BaseModel):
+    script: str = Field(min_length=1)
+    input: dict[str, Any] = Field(default_factory=dict)
+
+
+def lua_to_json(value, depth=0, seen=None, budget=None):
+    if seen is None:
+        seen = set()
+    if budget is None:
+        budget = [MAX_RESULT_ITEMS]
+
+    if depth > MAX_RESULT_DEPTH:
+        raise ValueError("result_too_deep")
+
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("non_finite_number")
+        return value
+
+    if isinstance(value, tuple):
+        return [lua_to_json(item, depth + 1, seen, budget) for item in value]
+
+    if hasattr(value, "items"):
+        identity = id(value)
+        if identity in seen:
+            raise ValueError("cyclic_result")
+        seen.add(identity)
+        items = list(value.items())
+        budget[0] -= len(items)
+        if budget[0] < 0:
+            raise ValueError("result_too_large")
+
+        keys = [key for key, _ in items]
+        is_array = (
+            all(isinstance(key, int) and key >= 1 for key in keys)
+            and len(keys) == max(keys, default=0)
+            and len(keys) <= MAX_RESULT_ITEMS
+        )
+        if is_array:
+            result = [None] * len(keys)
+            for key, item in items:
+                result[key - 1] = lua_to_json(item, depth + 1, seen, budget)
+        else:
+            result = {
+                str(key): lua_to_json(item, depth + 1, seen, budget)
+                for key, item in items
+            }
+        seen.remove(identity)
+        return result
+
+    raise ValueError("unsupported_result_type")
+
+
+def python_to_lua(value, runtime, depth=0):
+    if depth > MAX_RESULT_DEPTH:
+        raise ValueError("input_too_deep")
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    table = runtime.table()
+    if isinstance(value, list):
+        for index, item in enumerate(value, start=1):
+            if item is not None:
+                table[index] = python_to_lua(item, runtime, depth + 1)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if item is not None:
+                table[str(key)] = python_to_lua(item, runtime, depth + 1)
+    return table
+
+
+def execute_lua(script: str, input_data: dict[str, Any]):
+    runtime = LuaRuntime(
+        max_memory=LUA_MEMORY_BYTES,
+        register_eval=False,
+        register_builtins=False,
+        unpack_returned_tuples=True,
+    )
+    runtime.globals().input = python_to_lua(input_data, runtime)
+    runtime.globals().input_json = json.dumps(
+        input_data, separators=(",", ":"), ensure_ascii=False
+    )
+
+    runtime.execute(
+        f"""
+        local remaining = {MAX_INSTRUCTIONS}
+        debug.sethook(function()
+            remaining = remaining - 1000
+            if remaining <= 0 then
+                error("instruction_limit_exceeded", 0)
+            end
+        end, "", 1000)
+
+        io = nil
+        os = nil
+        package = nil
+        debug = nil
+        coroutine = nil
+        dofile = nil
+        loadfile = nil
+        load = nil
+        require = nil
+        collectgarbage = nil
+        """
+    )
+
+    return lua_to_json(runtime.execute(script))
+
+
+def _lua_worker(script, input_data, output):
+    try:
+        output.put({"ok": True, "result": execute_lua(script, input_data)})
+    except Exception as exc:
+        message = str(exc).lower()
+        if "instruction_limit_exceeded" in message:
+            error = "instruction_limit_exceeded"
+        elif "memory" in message:
+            error = "memory_limit_exceeded"
+        else:
+            error = "lua_execution_failed"
+        output.put({"ok": False, "error": error})
+
+
+def execute_isolated(script, input_data):
+    # Fly.io runs this Linux container; a separate process enforces a hard wall-time limit.
+    context = multiprocessing.get_context("fork")
+    output = context.Queue(maxsize=1)
+    process = context.Process(target=_lua_worker, args=(script, input_data, output))
+    process.start()
+    process.join(EXECUTION_TIMEOUT_SECONDS)
+
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        output.close()
+        raise TimeoutError("execution_timeout")
+
+    try:
+        result = output.get(timeout=0.25)
+    except queue.Empty:
+        raise RuntimeError("runtime_process_failed")
+    finally:
+        output.close()
+
+    if not result["ok"]:
+        raise ValueError(result["error"])
+    return result["result"]
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service": "azvm-runtime", "version": "0.1.0"}
+
+
+@app.post("/execute")
+def execute(request: ExecuteRequest):
+    if len(request.script.encode("utf-8")) > MAX_SCRIPT_BYTES:
+        raise HTTPException(status_code=413, detail="script_too_large")
+
+    input_size = len(json.dumps(request.input, ensure_ascii=False).encode("utf-8"))
+    if input_size > MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="input_too_large")
+
+    try:
+        result = execute_isolated(request.script, request.input)
+        return {"success": True, "result": result, "logs": []}
+    except TimeoutError:
+        raise HTTPException(status_code=422, detail="execution_timeout")
+    except Exception as exc:
+        message = str(exc)
+        if message in {
+            "instruction_limit_exceeded",
+            "memory_limit_exceeded",
+            "lua_execution_failed",
+            "runtime_process_failed",
+        }:
+            raise HTTPException(status_code=422, detail=message)
+        raise HTTPException(status_code=422, detail="lua_execution_failed")
