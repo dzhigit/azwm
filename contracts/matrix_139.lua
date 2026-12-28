@@ -48,6 +48,7 @@ function execute(input)
         local member = queue[i]
         local level = member.level or 1
         local paid = member.paid or 0
+        local paid_level = level
         local rule = LEVELS[level]
 
         if rule then
@@ -66,7 +67,7 @@ function execute(input)
             member.paid = paid
             table.insert(processed, {
                 address = member.address,
-                level_paid = (level == 1 and 1 or level - (paid == 0 and 1 or 0)),
+                level_paid = paid_level,
                 amount_units = rule.amount,
                 progress = paid,
                 next_level = level
