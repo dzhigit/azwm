@@ -134,7 +134,13 @@ def execute_lua(script: str, input_data: dict[str, Any]):
         """
     )
 
-    return lua_to_json(runtime.execute(script))
+    runtime.execute(script)
+    entrypoint = runtime.globals().execute
+    if entrypoint is None:
+        raise ValueError("contract_entrypoint_missing")
+    if not callable(entrypoint):
+        raise ValueError("contract_entrypoint_invalid")
+    return lua_to_json(entrypoint(runtime.globals().input))
 
 
 def _lua_worker(script, input_data, output):
