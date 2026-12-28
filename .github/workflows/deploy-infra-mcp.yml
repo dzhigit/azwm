@@ -1,0 +1,51 @@
+name: Deploy Infrastructure MCP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy read-only infrastructure MCP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_READONLY_API_TOKEN: ${{ secrets.FLY_READONLY_API_TOKEN }}
+          MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
+        run: |
+          test -n "$FLY_API_TOKEN" || (echo "Missing FLY_API_TOKEN" && exit 1)
+          test -n "$FLY_READONLY_API_TOKEN" || (echo "Missing FLY_READONLY_API_TOKEN" && exit 1)
+          test -n "$MCP_ACCESS_TOKEN" || (echo "Missing MCP_ACCESS_TOKEN" && exit 1)
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy connector
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_READONLY_API_TOKEN: ${{ secrets.FLY_READONLY_API_TOKEN }}
+          MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
+        run: |
+          flyctl secrets set \
+            FLY_READONLY_API_TOKEN="$FLY_READONLY_API_TOKEN" \
+            MCP_ACCESS_TOKEN="$MCP_ACCESS_TOKEN" \
+            --app altyngroup-infra-mcp
+          flyctl deploy --config fly.infra-mcp.toml --remote-only --yes
+
+      - name: Check connector health
+        run: |
+          for i in {1..30}; do
+            if curl --fail --silent https://altyngroup-infra-mcp.fly.dev/health; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Infrastructure MCP health check failed"
+          exit 1
