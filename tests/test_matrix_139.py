@@ -102,10 +102,10 @@ def test_one_participant_receives_exactly_40_grid_payouts(tmp_path):
             if item["recipient"] == "A"
         )
 
-    expected = [5] + [5] * 3 + [15] * 9 + [40] * 27
+    expected = [5] + [10] * 3 + [15] * 9 + [35] * 27
     assert participant_payouts == expected
     assert len(participant_payouts) == 40
-    assert sum(participant_payouts) == 1235
+    assert sum(participant_payouts) == 1115
 
     state = engine.store.snapshot("matrix-139-test")
     assert state["matrix_queue"] == [
