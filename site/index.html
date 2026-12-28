@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d12">
+  <meta name="description" content="AltynGroup AZVM — изолированная Lua Runtime Virtual Machine.">
+  <title>AltynGroup AZVM — Lua Runtime</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090d12;--panel:#111923;--line:#263342;--text:#edf3f8;--muted:#9aabba;--accent:#72d6b2;--blue:#83b9ff}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#173044 0,transparent 38%),var(--bg);color:var(--text);font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1040px;margin:auto;padding:32px 22px 72px}
+    header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0 64px}.brand{font-weight:750;letter-spacing:.08em}.tag{border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--muted);font-size:13px}
+    .eyebrow{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    h1{font-size:clamp(42px,7vw,76px);line-height:1.04;letter-spacing:-.055em;max-width:820px;margin:16px 0 20px}
+    .lead{max-width:690px;color:var(--muted);font-size:19px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin:30px 0 54px}
+    .btn{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:11px 16px;font-weight:650}.primary{background:var(--accent);color:#07130f;border-color:var(--accent)}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0 52px}.card{background:linear-gradient(145deg,#141f2a,#0e151d);border:1px solid var(--line);border-radius:16px;padding:20px}.card h3{margin:0 0 8px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:14px}
+    h2{font-size:27px;letter-spacing:-.025em;margin:42px 0 14px}.api{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:15px 0;border-bottom:1px solid var(--line)}.method{color:var(--accent);font:700 13px ui-monospace,monospace}.path{font:600 15px ui-monospace,monospace}.desc{grid-column:2;color:var(--muted);font-size:14px;margin-top:-8px}
+    pre{overflow:auto;background:#070b10;border:1px solid var(--line);border-radius:12px;padding:18px;color:#c8d8e8;font-size:13px}
+    .notice{border-left:3px solid #d6a65f;background:#1b1914;padding:14px 17px;border-radius:0 10px 10px 0;color:#d7c8ad;font-size:14px;margin:24px 0}
+    footer{border-top:1px solid var(--line);margin-top:60px;padding-top:22px;color:var(--muted);font-size:13px}
+    @media(max-width:700px){header{padding-bottom:42px}.grid{grid-template-columns:1fr}.api{grid-template-columns:82px 1fr}.wrap{padding-inline:17px}}
+  </style>
+</head>
+<body><main class="wrap">
+  <header><div class="brand">ALTYNGROUP <span style="color:var(--accent)">/</span> AZVM</div><span class="tag">Lua Runtime · Experimental</span></header>
+  <section>
+    <div class="eyebrow">Virtual machine · Runtime service</div>
+    <h1>Изолированное выполнение Lua.</h1>
+    <p class="lead">AZVM — собственная виртуальная машина AltynGroup для выполнения Lua-скриптов через HTTP API. Проект развивается с проверками кода и контейнерной сборки в GitHub Actions.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/dzhigit/azwm/tree/GPT/lua-runtime-github-ci">Исходный код</a>
+      <a class="btn" href="https://github.com/dzhigit/azwm/actions">Проверки CI</a>
+    </div>
+  </section>
+  <section class="grid">
+    <article class="card"><h3>Lua через Lupa</h3><p>Скрипты выполняются в отдельном процессе с ограничениями среды исполнения.</p></article>
+    <article class="card"><h3>HTTP API</h3><p>FastAPI принимает JSON-запрос и возвращает результат выполнения в JSON.</p></article>
+    <article class="card"><h3>Защитные лимиты</h3><p>Ограничения на размер входа, скрипт, память и число инструкций.</p></article>
+  </section>
+  <section>
+    <h2>API</h2>
+    <div class="api"><div class="method">GET</div><div class="path">/health</div><div class="desc">Проверка состояния runtime-сервиса.</div></div>
+    <div class="api"><div class="method">POST</div><div class="path">/execute</div><div class="desc">Выполнение Lua-скрипта с JSON-входными данными.</div></div>
+    <h2>Пример запроса</h2>
+    <pre><code>{
+  "script": "return { message = 'Hello from AZVM', total = input.a + input.b }",
+  "input": { "a": 20, "b": 22 }
+}</code></pre>
+    <div class="notice"><strong>Важно:</strong> публичный runtime endpoint пока не опубликован. Страница — документация проекта, а не работающая Lua-консоль. Текущая sandbox-реализация экспериментальная и не предназначена для обработки недоверенных production-скриптов или операций с активами.</div>
+  </section>
+  <footer>AltynGroup AZVM · Source, tests and releases are tracked in GitHub.</footer>
+</main></body></html>
