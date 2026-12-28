@@ -29,28 +29,41 @@ def test_matrix_engine_accepts_other_integer_amounts(tmp_path):
 
 
 def test_matrix_event_is_idempotent(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ALT", amount_units = 5 }
+            },
+            state_updates = {}
+        }
+    end
+    """
     store = FileStateStore(tmp_path / "journal.jsonl")
     engine = MatrixEngine(store)
-    first = engine.process_event(
-        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
-        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
-    )
-    second = engine.process_event(
-        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
-        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
-    )
+    first = engine.process_event("contract-1", "tx-1", contract, {})
+    second = engine.process_event("contract-1", "tx-1", contract, {})
     assert first["status"] == "processed"
     assert second == {"status": "duplicate", "event_id": "tx-1"}
     assert store.snapshot("contract-1")["balance:ALT:A"] == 5
 
 
 def test_matrix_recovers_state_from_journal(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ALT", amount_units = 5 }
+            },
+            state_updates = {}
+        }
+    end
+    """
     path = tmp_path / "journal.jsonl"
     store = FileStateStore(path)
-    MatrixEngine(store).process_event(
-        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
-        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
-    )
+    MatrixEngine(store).process_event("contract-1", "tx-1", contract, {})
     recovered = FileStateStore(path)
     assert recovered.snapshot("contract-1")["balance:ALT:A"] == 5
     assert recovered.has_processed("contract-1", "tx-1")
