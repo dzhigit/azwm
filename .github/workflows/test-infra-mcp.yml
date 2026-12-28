@@ -1,0 +1,54 @@
+name: Validate Infrastructure MCP
+
+on:
+  push:
+    branches:
+      - GPT/infra-logs-mcp
+    paths:
+      - "infra_mcp/**"
+      - "Dockerfile.infra-mcp"
+      - "fly.infra-mcp.toml"
+      - ".github/workflows/test-infra-mcp.yml"
+  pull_request:
+    paths:
+      - "infra_mcp/**"
+      - "Dockerfile.infra-mcp"
+      - "fly.infra-mcp.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Python syntax
+        run: python -m compileall -q infra_mcp
+      - name: Validate required runtime symbols
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          source = Path("infra_mcp/server.py").read_text()
+          tree = ast.parse(source)
+          names = {
+              node.name for node in tree.body
+              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+          }
+          required = {
+              "list_allowed_apps", "get_app_status", "list_machines",
+              "get_app_logs", "list_deployments", "get_deployment_diagnosis",
+              "InfrastructureApp",
+          }
+          missing = sorted(required - names)
+          if missing:
+              raise SystemExit(f"Missing required symbols: {', '.join(missing)}")
+          print("Infrastructure MCP source validation passed")
+          PY
