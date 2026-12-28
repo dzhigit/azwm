@@ -38,7 +38,7 @@ def _get_json(url: str) -> Any:
     request = urllib.request.Request(
         url,
         headers={
-            "Authorization": f"Bearer {FLY_TOKEN}",
+            "Authorization": FLY_TOKEN if FLY_TOKEN.startswith("FlyV1 ") else f"Bearer {FLY_TOKEN}",
             "Accept": "application/json",
             "User-Agent": "altyngroup-infra-mcp/0.1",
         },
