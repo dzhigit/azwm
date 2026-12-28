@@ -96,6 +96,15 @@ class IncomingEventProcessor:
             ):
                 raise IncomingEventError("incoming_chain_metadata_invalid")
 
+            # The idempotency key must identify this exact transaction output.
+            # Otherwise a caller could replay one output under a fresh event ID.
+            if (
+                len(tx_id) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in tx_id)
+                or event_id != f"{tx_id.lower()}:{incoming.output_index}"
+            ):
+                raise IncomingEventError("incoming_event_id_mismatch")
+
         event = {
             "tx_id": tx_id,
             "chain": chain,
