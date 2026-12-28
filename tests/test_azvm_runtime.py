@@ -124,3 +124,18 @@ def test_invalid_request_is_rejected():
     response = client.post("/execute", json={"input": {}})
 
     assert response.status_code == 422
+
+def test_execution_is_rejected_when_runtime_is_at_capacity(monkeypatch):
+    import threading
+    import azvm.app as azvm
+
+    monkeypatch.setattr(azvm, "_execution_slots", threading.BoundedSemaphore(0))
+
+    response = client.post(
+        "/execute",
+        json={"script": "return true"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "runtime_busy"
+    assert response.headers["retry-after"] == "1"
