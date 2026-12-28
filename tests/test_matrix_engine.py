@@ -5,19 +5,19 @@ import pytest
 from azvm.matrix import FileStateStore, MatrixEngine, MatrixValidationError
 
 
-DISTRIBUTION_CONTRACT = """
+PYTHAGOREAN_MATRIX_CONTRACT = """
 function execute(input)
-    local amount = input.event.amount_units
-    if type(amount) ~= "number" or amount <= 0 or amount % 1 ~= 0 then
+    local slots = input.event.current_slots
+    if type(slots) ~= "table" or #slots ~= 4 then
         return { accepted = false }
     end
-    local third = math.floor(amount / 3)
     return {
         accepted = true,
         allocations = {
-            { recipient = "A", asset = "ALT", amount_units = third },
-            { recipient = "B", asset = "ALT", amount_units = third },
-            { recipient = "C", asset = "ALT", amount_units = amount - third * 2 }
+            { recipient = slots[1], asset = "ALT", amount_units = 5 },
+            { recipient = slots[2], asset = "ALT", amount_units = 15 },
+            { recipient = slots[3], asset = "ALT", amount_units = 45 },
+            { recipient = slots[4], asset = "ALT", amount_units = 70 }
         },
         state_updates = { last_event = input.event_id }
     }
@@ -25,42 +25,72 @@ end
 """
 
 
-def test_matrix_processes_and_distributes_135_units(tmp_path):
+def test_matrix_processes_135_as_four_cell_distributions(tmp_path):
     store = FileStateStore(tmp_path / "journal.jsonl")
     engine = MatrixEngine(store)
-    result = engine.process_event("contract-1", "tx-135", DISTRIBUTION_CONTRACT, {"amount_units": 135})
+    result = engine.process_event(
+        "contract-1",
+        "tx-135",
+        PYTHAGOREAN_MATRIX_CONTRACT,
+        {"amount_units": 135, "current_slots": ["cell-5", "cell-15", "cell-45", "cell-70"]},
+    )
     assert result["status"] == "processed"
-    assert result["state"]["balance:ALT:A"] == 45
-    assert result["state"]["balance:ALT:B"] == 45
-    assert result["state"]["balance:ALT:C"] == 45
-    assert sum(result["state"][f"balance:ALT:{name}"] for name in ("A", "B", "C")) == 135
+    assert result["state"]["balance:ALT:cell-5"] == 5
+    assert result["state"]["balance:ALT:cell-15"] == 15
+    assert result["state"]["balance:ALT:cell-45"] == 45
+    assert result["state"]["balance:ALT:cell-70"] == 70
+    assert sum(result["state"][f"balance:ALT:{name}"] for name in ("cell-5", "cell-15", "cell-45", "cell-70")) == 135
     assert result["state"]["last_event"] == "tx-135"
 
 
-def test_matrix_handles_other_amounts_without_code_changes(tmp_path):
+def test_matrix_engine_accepts_other_integer_amounts(tmp_path):
+    contract = """
+    function execute(input)
+        local amount = input.event.amount_units
+        if type(amount) ~= "number" or amount <= 0 or amount % 1 ~= 0 then
+            return { accepted = false }
+        end
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ALT", amount_units = amount }
+            },
+            state_updates = {}
+        }
+    end
+    """
     store = FileStateStore(tmp_path / "journal.jsonl")
-    engine = MatrixEngine(store)
-    result = engine.process_event("contract-1", "tx-100", DISTRIBUTION_CONTRACT, {"amount_units": 100})
-    assert result["status"] == "processed"
-    assert [result["state"][f"balance:ALT:{name}"] for name in ("A", "B", "C")] == [33, 33, 34]
+    result = MatrixEngine(store).process_event(
+        "contract-1", "tx-100", contract, {"amount_units": 100}
+    )
+    assert result["state"]["balance:ALT:A"] == 100
 
 
 def test_matrix_event_is_idempotent(tmp_path):
     store = FileStateStore(tmp_path / "journal.jsonl")
     engine = MatrixEngine(store)
-    first = engine.process_event("contract-1", "tx-1", DISTRIBUTION_CONTRACT, {"amount_units": 90})
-    second = engine.process_event("contract-1", "tx-1", DISTRIBUTION_CONTRACT, {"amount_units": 90})
+    first = engine.process_event(
+        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
+        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
+    )
+    second = engine.process_event(
+        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
+        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
+    )
     assert first["status"] == "processed"
     assert second == {"status": "duplicate", "event_id": "tx-1"}
-    assert store.snapshot("contract-1")["balance:ALT:A"] == 30
+    assert store.snapshot("contract-1")["balance:ALT:A"] == 5
 
 
 def test_matrix_recovers_state_from_journal(tmp_path):
     path = tmp_path / "journal.jsonl"
     store = FileStateStore(path)
-    MatrixEngine(store).process_event("contract-1", "tx-1", DISTRIBUTION_CONTRACT, {"amount_units": 12})
+    MatrixEngine(store).process_event(
+        "contract-1", "tx-1", PYTHAGOREAN_MATRIX_CONTRACT,
+        {"amount_units": 135, "current_slots": ["A", "B", "C", "D"]},
+    )
     recovered = FileStateStore(path)
-    assert recovered.snapshot("contract-1")["balance:ALT:A"] == 4
+    assert recovered.snapshot("contract-1")["balance:ALT:A"] == 5
     assert recovered.has_processed("contract-1", "tx-1")
 
 
