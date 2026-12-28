@@ -139,3 +139,36 @@ def test_execution_is_rejected_when_runtime_is_at_capacity(monkeypatch):
     assert response.status_code == 503
     assert response.json()["detail"] == "runtime_busy"
     assert response.headers["retry-after"] == "1"
+
+def test_cyclic_lua_result_is_rejected():
+    response = client.post(
+        "/execute",
+        json={"script": "local value = {}; value.self = value; return value"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "lua_execution_failed"
+
+
+def test_excessively_deep_lua_result_is_rejected():
+    nested = "return " + ("{" * 18) + "1" + ("}" * 18)
+    response = client.post("/execute", json={"script": nested})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "lua_execution_failed"
+
+
+def test_lua_result_item_limit_is_enforced():
+    response = client.post(
+        "/execute",
+        json={
+            "script": (
+                "local result = {}; "
+                "for i = 1, 2001 do result[i] = i end; "
+                "return result"
+            )
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "lua_execution_failed"
