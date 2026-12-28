@@ -16,7 +16,8 @@ ALLOWED_APPS = {
     if item.strip()
 }
 FLY_API = "https://api.machines.dev"
-FLY_LOGS_API = "https://api.fly.io/api/v1"
+FLY_CONTROL_API = "https://api.fly.io/api/v1"
+FLY_LOGS_API = FLY_CONTROL_API
 
 mcp = FastMCP("AltynGroup Infrastructure (read-only)")
 
@@ -94,7 +95,7 @@ def list_deployments(app: str, limit: int = 20) -> dict:
     """List recent GitHub deployments for an allowlisted app."""
     app = _check_app(app)
     limit = max(1, min(int(limit), 100))
-    url = f"{FLY_API}/api/v1/apps/{urllib.parse.quote(app, safe='')}/deployments?limit={limit}"
+    url = f"{FLY_CONTROL_API}/apps/{urllib.parse.quote(app, safe='')}/deployments?limit={limit}"
     return _get_json(url)
 
 
@@ -106,7 +107,7 @@ def get_deployment_diagnosis(app: str, deployment_id: str = "latest", lines: int
         raise ValueError("invalid_deployment_id")
     lines = max(1, min(int(lines), 300))
     url = (
-        f"{FLY_API}/api/v1/apps/{urllib.parse.quote(app, safe='')}/deployments/"
+        f"{FLY_CONTROL_API}/apps/{urllib.parse.quote(app, safe='')}/deployments/"
         f"{urllib.parse.quote(deployment_id, safe='')}/diagnosis?lines={lines}"
     )
     return _get_json(url)
@@ -121,6 +122,15 @@ class BearerAuth:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if scope.get("path") == "/health":
+            body = b'{"ok":true,"service":"altyngroup-infra-mcp"}'
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+            })
+            await send({"type": "http.response.body", "body": body})
+            return
         headers = dict(scope.get("headers", []))
         supplied = headers.get(b"authorization", b"").decode("latin1")
         expected = f"Bearer {ACCESS_TOKEN}"
