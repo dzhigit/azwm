@@ -66,6 +66,26 @@ def test_restricted_lua_globals_are_unavailable():
     }
 
 
+def test_python_bridge_is_unavailable():
+    response = client.post(
+        "/execute",
+        json={"script": "return python == nil"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] is True
+
+
+def test_boolean_table_keys_are_serialized_as_objects():
+    response = client.post(
+        "/execute",
+        json={"script": "return { [true] = 'enabled' }"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] == {"true": "enabled"}
+
+
 def test_instruction_limit_is_enforced():
     response = client.post(
         "/execute",
