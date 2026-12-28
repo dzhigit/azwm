@@ -124,6 +124,12 @@ class MatrixEngine:
             raise MatrixValidationError("matrix_event_rejected")
         allocations = result.get("allocations", [])
         updates = result.get("state_updates", {})
+        # Lupa converts an empty Lua table to an empty Python list because it has
+        # no keys from which to infer whether the table is an array or object.
+        # For this field the contract is explicitly a key/value object, so accept
+        # only that ambiguous empty-list case and normalize it to an empty dict.
+        if updates == []:
+            updates = {}
         if not isinstance(allocations, list) or not isinstance(updates, dict):
             raise MatrixValidationError("matrix_result_invalid")
 
