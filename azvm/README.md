@@ -119,6 +119,6 @@ transfer. See `docs/zerochain-transaction-verification.md`.
 ## ALTYN Contract Protocol
 
 AZVM uses the canonical contract-operation namespace `ALTYN:CONTRACT:<OPERATION>`.
-The labels and their semantics are fixed in [ALTYN Contract Protocol (ACP)](../docs/altyn-contract-protocol.md).
+The labels and their semantics are fixed in [ALTYN Contract Protocol (ACP)](https://github.com/dzhigit/zerominer/blob/ObsidianRTS/docs/altyn-contract-protocol.md).
 ACP 0.1 is currently a project-level naming/semantics specification; it does not
 change ZeroChain consensus or define a byte-level OP_RETURN encoding.
