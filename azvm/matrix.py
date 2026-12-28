@@ -337,7 +337,7 @@ class FileStateStore:
                 "note": note,
                 "recorded_at": recorded_at,
             }
-            encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\\n").encode()
+            encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n").encode()
             fd = os.open(self.journal_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
                 with os.fdopen(fd, "ab", closefd=False) as stream:

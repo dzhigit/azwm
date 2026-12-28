@@ -63,6 +63,5 @@ def test_invalid_status_is_rejected(tmp_path):
 def test_status_journal_rejects_transition_after_terminal_state(tmp_path):
     path, store, intent = make_intent(tmp_path)
     store.update_payout_status("contract-A", intent["intent_id"], "approved", actor="operator-1")
-    store.update_payout_status("contract-A", intent["intent_id"], "rejected", actor="operator-2") if False else None
     recovered = FileStateStore(path)
     assert recovered.payout_intents("contract-A")[0]["status"] == "approved"
