@@ -69,11 +69,18 @@ The internal `azvm.matrix` module introduces the first event-processing slice:
 5. Repeated `contract_id + event_id` pairs are ignored, preventing duplicate
    crediting.
 
-The distribution example uses an incoming amount of **135 ALT units** and
-splits it into three allocations of 45 units. This is only a familiar test
-example: the engine does not hardcode 135, and the contract receives the actual
-amount from each event. Tests also exercise other amounts and remainder
-handling (for example, 100 becomes 33 + 33 + 34).
+The familiar 135-unit example follows the four cell payout values:
+**5 + 15 + 45 + 70 = 135**. The broader first-level matrix has 40 cells:
+1 cell at 5, 3 cells at 15, 9 cells at 45, and 27 cells at 70. The test
+contract receives the four current cell occupants and demonstrates those four
+payout amounts. The engine itself does not hardcode 135 or these matrix values;
+they are contract policy.
+
+The matrix queue must shift as a whole on each new Mint, and a participant's
+payout depends on their current cell. The current test is only a distribution
+calculation fixture: the complete queue transition/placement algorithm is not
+yet implemented. Do not treat the fixture's supplied `current_slots` as the
+final queue engine.
 
 Allocation amounts must be positive integers in the smallest asset unit;
 floating-point token amounts are deliberately rejected. Contract state updates
