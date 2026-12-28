@@ -1,0 +1,53 @@
+# AZVM Runtime (prototype)
+
+A small HTTP service that executes Lua scripts for AltynZ contract experiments.
+
+## Endpoints
+
+- `GET /health` — liveness check.
+- `POST /execute` — execute one Lua script.
+
+Example:
+
+```json
+{
+  "script": "return input.amount * 2",
+  "input": { "amount": 15 }
+}
+```
+
+Expected response:
+
+```json
+{
+  "success": true,
+  "result": 30,
+  "logs": []
+}
+```
+
+## Runtime restrictions
+
+The request's `input` object is exposed as a Lua table (for example,
+`input.amount`). The original JSON is also available as the string
+`input_json`. JSON null values are omitted when converted to the Lua table.
+
+The prototype removes Lua access to `io`, `os`, `package`, `debug`,
+`coroutine`, dynamic loading, and garbage-collector controls. It applies
+per-execution memory and instruction limits, caps request sizes, and runs
+as a non-root container user.
+
+This is an experimental sandbox, not a security-audited environment. Do not
+execute untrusted production contracts or authorize real asset transfers yet.
+The runtime has no wallet keys and no direct blockchain integration.
+
+## Deploy to a separate Fly app
+
+From the repository root:
+
+```sh
+fly deploy --config fly.azvm.toml
+```
+
+The existing `fly.toml` continues to describe the separate `altynka-agent`
+application. Do not deploy AZVM with the default config.
