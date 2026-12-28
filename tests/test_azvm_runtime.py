@@ -172,3 +172,33 @@ def test_lua_result_item_limit_is_enforced():
 
     assert response.status_code == 422
     assert response.json()["detail"] == "lua_execution_failed"
+
+
+
+def test_contract_execute_entrypoint_receives_input():
+    response = client.post(
+        "/execute",
+        json={
+            "script": (
+                "function execute(input) "
+                "return { message = 'Hello, AltynGroup!', "
+                "amount = input.amount } end"
+            ),
+            "input": {"amount": 42},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] == {
+        "message": "Hello, AltynGroup!",
+        "amount": 42,
+    }
+
+
+def test_contract_without_execute_entrypoint_is_rejected():
+    response = client.post(
+        "/execute",
+        json={"script": "local message = 'Hello, AltynGroup!'"},
+    )
+
+    assert response.status_code == 422
