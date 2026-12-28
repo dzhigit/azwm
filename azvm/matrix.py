@@ -263,6 +263,13 @@ class FileStateStore:
                     event_id = _validate_identifier(record["event_id"], "event_id_invalid")
                     updates = _validate_state_updates(record["state_updates"])
                     allocations = _validate_allocations(record["allocations"])
+                    source_event = record.get("source_event")
+                    if source_event is not None:
+                        if not isinstance(source_event, dict):
+                            raise ValueError
+                        _validate_json_value(source_event)
+                        if source_event.get("event_id") != event_id:
+                            raise ValueError
                     payout_intents = _build_payout_intents(contract_id, event_id, allocations)
                     if "payout_intents" in record and record["payout_intents"] != payout_intents:
                         raise ValueError
@@ -361,11 +368,21 @@ class FileStateStore:
         event_id: str,
         allocations: list[dict[str, Any]],
         state_updates: dict[str, Any],
+        *,
+        source_event: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         contract_id = _validate_identifier(contract_id, "contract_id_invalid")
         event_id = _validate_identifier(event_id, "event_id_invalid")
         clean_allocations = _validate_allocations(allocations)
         clean_updates = _validate_state_updates(state_updates)
+        clean_source_event = None
+        if source_event is not None:
+            if not isinstance(source_event, dict):
+                raise MatrixValidationError("source_event_invalid")
+            _validate_json_value(source_event)
+            if source_event.get("event_id") != event_id:
+                raise MatrixValidationError("source_event_id_mismatch")
+            clean_source_event = dict(source_event)
         payout_intents = _build_payout_intents(contract_id, event_id, clean_allocations)
 
         with self._lock:
@@ -384,6 +401,8 @@ class FileStateStore:
                 "payout_intents": payout_intents,
                 "recorded_at": int(time.time()),
             }
+            if clean_source_event is not None:
+                record["source_event"] = clean_source_event
             encoded = (json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n").encode()
             fd = os.open(self.journal_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
@@ -451,4 +470,14 @@ class MatrixEngine:
             allocations, updates = self._validate_result(result)
             if allocation_budget is not None:
                 _validate_allocation_budget(allocations, allocation_budget)
-            return self.store.commit(contract_id, event_id, allocations, updates)
+            source_event = dict(event)
+            if "event_id" in source_event and source_event["event_id"] != event_id:
+                raise MatrixValidationError("source_event_id_mismatch")
+            source_event["event_id"] = event_id
+            return self.store.commit(
+                contract_id,
+                event_id,
+                allocations,
+                updates,
+                source_event=source_event,
+            )

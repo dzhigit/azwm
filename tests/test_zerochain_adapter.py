@@ -1,0 +1,158 @@
+import pytest
+
+from azvm.chain import (
+    ZeroChainInsightAdapter,
+    ZeroChainPendingError,
+    ZeroChainVerificationError,
+)
+
+
+TXID = "ab" * 32
+BLOCK_HASH = "cd" * 32
+ADDRESS = "t1contractaddress"
+
+
+def make_adapter(responses, *, min_confirmations=6, network="mainnet"):
+    calls = []
+
+    def get_json(url, timeout):
+        path = url.split("/insight-api-zero/", 1)[-1]
+        calls.append(path)
+        if path not in responses:
+            raise AssertionError(f"unexpected request: {path}")
+        return responses[path]
+
+    adapter = ZeroChainInsightAdapter(
+        network=network,
+        min_confirmations=min_confirmations,
+        get_json=get_json,
+    )
+    return adapter, calls
+
+
+def fixture_responses():
+    return {
+        "sync": {"status": "finished"},
+        "status?q=getInfo": {"info": {"blocks": 500_010, "testnet": False}},
+        f"tx/{TXID}": {
+            "txid": TXID,
+            "confirmations": 11,
+            "blockhash": BLOCK_HASH,
+            "blockheight": 500_000,
+            "vout": [
+                {
+                    "value": "0.00001500",
+                    "n": 0,
+                    "scriptPubKey": {"addresses": [ADDRESS]},
+                }
+            ],
+        },
+        f"block/{BLOCK_HASH}": {
+            "hash": BLOCK_HASH,
+            "height": 500_000,
+            "confirmations": 11,
+            "isMainChain": True,
+        },
+        "block-index/500000": {"blockHash": BLOCK_HASH},
+    }
+
+
+def test_verifies_canonical_confirmed_output_and_returns_satoshis():
+    adapter, calls = make_adapter(fixture_responses())
+    event = adapter.verify_incoming_output(
+        tx_id=TXID,
+        output_index=0,
+        expected_address=ADDRESS,
+    )
+
+    assert event.event_id == f"{TXID}:0"
+    assert event.amount_units == 1500
+    assert event.asset == "ZER"
+    assert event.block_hash == BLOCK_HASH
+    assert event.block_height == 500_000
+    assert event.confirmations == 11
+    assert event.finalized is True
+    assert calls == [
+        "sync",
+        "status?q=getInfo",
+        f"tx/{TXID}",
+        f"block/{BLOCK_HASH}",
+        "block-index/500000",
+    ]
+
+
+def test_rejects_unconfirmed_transaction():
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["confirmations"] = 0
+    responses[f"tx/{TXID}"]["blockhash"] = None
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainPendingError, match="zerochain_transaction_unconfirmed"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_waits_for_confirmation_policy():
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["confirmations"] = 5
+    adapter, _ = make_adapter(responses, min_confirmations=6)
+
+    with pytest.raises(ZeroChainPendingError, match="zerochain_confirmations_insufficient"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_rejects_wrong_network():
+    adapter, _ = make_adapter(fixture_responses(), network="testnet")
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_network_mismatch"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_rejects_noncanonical_or_reorged_block():
+    responses = fixture_responses()
+    responses[f"block/{BLOCK_HASH}"]["isMainChain"] = False
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_block_not_main_chain"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_rejects_block_index_mismatch():
+    responses = fixture_responses()
+    responses["block-index/500000"]["blockHash"] = "ef" * 32
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_block_not_canonical"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_rejects_recipient_or_amount_mismatch():
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["vout"][0]["scriptPubKey"]["addresses"] = ["t1someoneelse"]
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_recipient_mismatch"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["vout"][0]["value"] = "0.000000001"
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_output_amount_precision_invalid"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+
+def test_rejects_incomplete_index_and_invalid_txid():
+    responses = fixture_responses()
+    responses["sync"] = {"status": "syncing"}
+    adapter, _ = make_adapter(responses)
+    with pytest.raises(ZeroChainPendingError, match="zerochain_index_sync_incomplete"):
+        adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
+
+    adapter, _ = make_adapter(fixture_responses())
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_txid_invalid"):
+        adapter.verify_incoming_output(tx_id="not-a-txid", output_index=0, expected_address=ADDRESS)
+
+
+def test_adapter_requires_explicit_finality_policy():
+    with pytest.raises(TypeError):
+        ZeroChainInsightAdapter(network="mainnet")

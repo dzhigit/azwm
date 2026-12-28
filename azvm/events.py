@@ -27,6 +27,10 @@ class VerifiedIncomingEvent:
     asset: str
     amount_units: int
     finalized: bool
+    block_hash: str | None = None
+    block_height: int | None = None
+    confirmations: int | None = None
+    output_index: int | None = None
 
 
 class IncomingEventProcessor:
@@ -72,6 +76,26 @@ class IncomingEventProcessor:
         if registration is None:
             raise IncomingEventError("contract_address_unknown")
 
+        chain_metadata = (
+            incoming.block_hash,
+            incoming.block_height,
+            incoming.confirmations,
+            incoming.output_index,
+        )
+        if any(value is not None for value in chain_metadata):
+            if (
+                not isinstance(incoming.block_hash, str)
+                or len(incoming.block_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in incoming.block_hash)
+                or type(incoming.block_height) is not int
+                or incoming.block_height < 0
+                or type(incoming.confirmations) is not int
+                or incoming.confirmations < 1
+                or type(incoming.output_index) is not int
+                or incoming.output_index < 0
+            ):
+                raise IncomingEventError("incoming_chain_metadata_invalid")
+
         event = {
             "tx_id": tx_id,
             "chain": chain,
@@ -81,6 +105,13 @@ class IncomingEventProcessor:
             "amount_units": incoming.amount_units,
             "finalized": True,
         }
+        if any(value is not None for value in chain_metadata):
+            event.update({
+                "block_hash": incoming.block_hash.lower(),
+                "block_height": incoming.block_height,
+                "confirmations": incoming.confirmations,
+                "output_index": incoming.output_index,
+            })
         try:
             return self.engine.process_event(
                 registration["contract_id"],
