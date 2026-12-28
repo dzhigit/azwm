@@ -4,9 +4,9 @@
 
 local LEVELS = {
     { amount = 5, required = 1 },
-    { amount = 5, required = 3 },
+    { amount = 10, required = 3 },
     { amount = 15, required = 9 },
-    { amount = 40, required = 27 }
+    { amount = 35, required = 27 }
 }
 
 local function copy_queue(queue)
@@ -36,6 +36,19 @@ function execute(input)
     end
 
     local queue = copy_queue(state.matrix_queue or {})
+
+    -- Fail closed if persisted state already contains an empty or duplicate address.
+    local seen_addresses = {}
+    for _, member in ipairs(queue) do
+        if type(member.address) ~= "string" or member.address == "" then
+            return { accepted = false }
+        end
+        if seen_addresses[member.address] then
+            return { accepted = false }
+        end
+        seen_addresses[member.address] = true
+    end
+
     local allocations = {
         { recipient = referrer, asset = "ZER", amount_units = 15 }
     }
@@ -79,14 +92,8 @@ function execute(input)
         return { accepted = false }
     end
 
-    -- A participant enters only after this Mint's existing queue was serviced.
-    local already_queued = false
-    for _, member in ipairs(queue) do
-        if member.address == participant then
-            already_queued = true
-        end
-    end
-    if not already_queued then
+    -- An existing address remains in its current queue position; never append it twice.
+    if not seen_addresses[participant] then
         table.insert(queue, { address = participant, level = 1, paid = 0 })
     end
 
