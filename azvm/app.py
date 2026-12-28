@@ -58,7 +58,7 @@ def lua_to_json(value, depth=0, seen=None, budget=None):
 
         keys = [key for key, _ in items]
         is_array = (
-            all(isinstance(key, int) and key >= 1 for key in keys)
+            all(type(key) is int and key >= 1 for key in keys)
             and len(keys) == max(keys, default=0)
             and len(keys) <= MAX_RESULT_ITEMS
         )
@@ -120,6 +120,7 @@ def execute_lua(script: str, input_data: dict[str, Any]):
         os = nil
         package = nil
         debug = nil
+        python = nil
         coroutine = nil
         dofile = nil
         loadfile = nil
