@@ -1,0 +1,106 @@
+from fastapi.testclient import TestClient
+
+from azvm.app import app
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": True,
+        "service": "azvm-runtime",
+        "version": "0.1.0",
+    }
+
+
+def test_execute_lua_with_json_input():
+    response = client.post(
+        "/execute",
+        json={
+            "script": "return { total = input.amount * 2, source = input_json }",
+            "input": {"amount": 21},
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["success"] is True
+    assert payload["result"]["total"] == 42
+    assert '"amount":21' in payload["result"]["source"]
+    assert payload["logs"] == []
+
+
+def test_execute_returns_json_array():
+    response = client.post(
+        "/execute",
+        json={"script": "return { 'alpha', 'beta', 'gamma' }"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] == ["alpha", "beta", "gamma"]
+
+
+def test_restricted_lua_globals_are_unavailable():
+    response = client.post(
+        "/execute",
+        json={
+            "script": (
+                "return { io = io == nil, os = os == nil, "
+                "package = package == nil, debug = debug == nil, "
+                "require = require == nil, load = load == nil }"
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] == {
+        "io": True,
+        "os": True,
+        "package": True,
+        "debug": True,
+        "require": True,
+        "load": True,
+    }
+
+
+def test_instruction_limit_is_enforced():
+    response = client.post(
+        "/execute",
+        json={"script": "while true do end"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "instruction_limit_exceeded"
+
+
+def test_script_size_limit_is_enforced():
+    from azvm.app import MAX_SCRIPT_BYTES
+
+    response = client.post(
+        "/execute",
+        json={"script": " " * (MAX_SCRIPT_BYTES + 1)},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "script_too_large"
+
+
+def test_input_size_limit_is_enforced():
+    from azvm.app import MAX_INPUT_BYTES
+
+    response = client.post(
+        "/execute",
+        json={"script": "return true", "input": {"value": "x" * MAX_INPUT_BYTES}},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "input_too_large"
+
+
+def test_invalid_request_is_rejected():
+    response = client.post("/execute", json={"input": {}})
+
+    assert response.status_code == 422
