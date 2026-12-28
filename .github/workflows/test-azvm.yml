@@ -22,9 +22,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: azvm-ci-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   test:
