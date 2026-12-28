@@ -150,7 +150,7 @@ def _lua_worker(script, input_data, output):
 
 
 def execute_isolated(script, input_data):
-    # Fly.io runs this Linux container; a separate process enforces a hard wall-time limit.
+    # A separate Linux process enforces a hard wall-time limit for each execution.
     context = multiprocessing.get_context("fork")
     output = context.Queue(maxsize=1)
     process = context.Process(target=_lua_worker, args=(script, input_data, output))
