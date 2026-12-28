@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from azvm.matrix import FileStateStore, MatrixEngine, MatrixValidationError
@@ -23,15 +25,24 @@ end
 """
 
 
-def test_matrix_processes_and_distributes_integer_units(tmp_path):
+def test_matrix_processes_and_distributes_135_units(tmp_path):
     store = FileStateStore(tmp_path / "journal.jsonl")
     engine = MatrixEngine(store)
-    result = engine.process_event("contract-1", "tx-1", DISTRIBUTION_CONTRACT, {"amount_units": 100})
+    result = engine.process_event("contract-1", "tx-135", DISTRIBUTION_CONTRACT, {"amount_units": 135})
     assert result["status"] == "processed"
-    assert result["state"]["balance:ALT:A"] == 33
-    assert result["state"]["balance:ALT:B"] == 33
-    assert result["state"]["balance:ALT:C"] == 34
-    assert result["state"]["last_event"] == "tx-1"
+    assert result["state"]["balance:ALT:A"] == 45
+    assert result["state"]["balance:ALT:B"] == 45
+    assert result["state"]["balance:ALT:C"] == 45
+    assert sum(result["state"][f"balance:ALT:{name}"] for name in ("A", "B", "C")) == 135
+    assert result["state"]["last_event"] == "tx-135"
+
+
+def test_matrix_handles_other_amounts_without_code_changes(tmp_path):
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+    result = engine.process_event("contract-1", "tx-100", DISTRIBUTION_CONTRACT, {"amount_units": 100})
+    assert result["status"] == "processed"
+    assert [result["state"][f"balance:ALT:{name}"] for name in ("A", "B", "C")] == [33, 33, 34]
 
 
 def test_matrix_event_is_idempotent(tmp_path):
@@ -65,6 +76,52 @@ def test_matrix_rejects_fractional_amount_units(tmp_path):
     """
     with pytest.raises(MatrixValidationError, match="matrix_amount_units_invalid"):
         engine.process_event("contract-1", "tx-1", bad_contract, {})
+
+
+def test_matrix_rejects_contract_updates_to_engine_balance_namespace(tmp_path):
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+    bad_contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {},
+            state_updates = { ["balance:ALT:A"] = 999999 }
+        }
+    end
+    """
+    with pytest.raises(MatrixValidationError, match="matrix_state_update_invalid"):
+        engine.process_event("contract-1", "tx-1", bad_contract, {})
+
+
+def test_matrix_rejects_oversized_state_values(tmp_path):
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+    bad_contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {},
+            state_updates = { payload = string.rep("x", 5000) }
+        }
+    end
+    """
+    with pytest.raises(MatrixValidationError, match="matrix_state_update_invalid"):
+        engine.process_event("contract-1", "tx-1", bad_contract, {})
+
+
+def test_matrix_recovery_rejects_invalid_journal_allocation(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    record = {
+        "contract_id": "contract-1",
+        "event_id": "tx-bad",
+        "allocations": [{"recipient": "A", "asset": "ALT", "amount_units": -1}],
+        "state_updates": {},
+        "recorded_at": 1,
+    }
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="state_journal_invalid:1"):
+        FileStateStore(path)
 
 
 def test_matrix_does_not_commit_rejected_event(tmp_path):
