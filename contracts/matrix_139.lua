@@ -4,9 +4,9 @@
 
 local LEVELS = {
     { amount = 5, required = 1 },
-    { amount = 15, required = 3 },
-    { amount = 45, required = 9 },
-    { amount = 60, required = 27 }
+    { amount = 10, required = 3 },
+    { amount = 15, required = 9 },
+    { amount = 45, required = 27 }
 }
 
 local function copy_queue(queue)
