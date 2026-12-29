@@ -75,3 +75,38 @@ def test_source_store_concurrent_same_source_publishes_one_immutable_file(tmp_pa
     assert sum(item["status"] == "duplicate" for item in results) == 23
     assert store.get(digest) == source
     assert not list(store.root.glob(".source-*"))
+
+
+def test_source_store_does_not_publish_after_short_temp_file_write(tmp_path, monkeypatch):
+    store = ContractSourceStore(tmp_path / "sources")
+    source = "function execute(input) return input end"
+    original_fdopen = os.fdopen
+
+    class ShortWriter:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def write(self, data):
+            return self.stream.write(data[:-1])
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+    monkeypatch.setattr(
+        source_module.os, "fdopen",
+        lambda *args, **kwargs: ShortWriter(original_fdopen(*args, **kwargs)),
+    )
+
+    with pytest.raises(OSError, match="contract_source_short_write"):
+        store.put(source)
+
+    digest = store.digest(source)
+    assert not (store.root / f"{digest}.lua").exists()
+    assert not list(store.root.glob(".source-*"))
