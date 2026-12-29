@@ -457,13 +457,15 @@ class MatrixEngine:
         if not isinstance(event, dict):
             raise MatrixValidationError("event_must_be_object")
 
-        from .app import execute_lua
+        # Use the same isolated worker boundary as the HTTP runtime.
+        # Direct in-process Lua execution would bypass the hard wall-time limit.
+        from .app import execute_isolated
 
         with self._contract_lock(contract_id):
             if self.store.has_processed(contract_id, event_id):
                 return {"status": "duplicate", "event_id": event_id}
 
-            result = execute_lua(script, {
+            result = execute_isolated(script, {
                 "event": event,
                 "event_id": event_id,
                 "state": self.store.snapshot(contract_id),
