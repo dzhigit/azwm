@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .durable_fs import ensure_directory_durable, fsync_directory
+
 MAX_FIELD_LENGTH = 256
 
 
@@ -46,8 +48,9 @@ class ContractAddressRegistry:
 
     def __init__(self, journal_path: str | Path):
         self.journal_path = Path(journal_path)
-        self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory_durable(self.journal_path.parent)
         self._lock = threading.RLock()
+        self._poisoned = False
         self._by_address: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._by_contract: dict[str, list[dict[str, Any]]] = {}
         self._recover()
@@ -75,6 +78,34 @@ class ContractAddressRegistry:
             "signer_ref": signer_ref,
             "created_at": created_at,
         }
+
+    def _ensure_healthy(self) -> None:
+        if self._poisoned:
+            raise RuntimeError("address_registry_uncertain_restart_required")
+
+    def _append(self, encoded: bytes) -> None:
+        was_missing = not self.journal_path.exists()
+        fd = os.open(
+            self.journal_path,
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+            0o600,
+        )
+        try:
+            with os.fdopen(fd, "ab", closefd=False) as stream:
+                written = stream.write(encoded)
+                if written != len(encoded):
+                    raise OSError("address_registry_short_write")
+                stream.flush()
+                os.fsync(stream.fileno())
+            if was_missing:
+                fsync_directory(self.journal_path.parent)
+        except Exception:
+            # A write/fsync failure can leave the durable outcome uncertain.
+            # Stop this instance from appending duplicate or conflicting records.
+            self._poisoned = True
+            raise
+        finally:
+            os.close(fd)
 
     def _recover(self) -> None:
         if not self.journal_path.exists():
@@ -110,6 +141,7 @@ class ContractAddressRegistry:
         key = self._key(chain, network, address)
 
         with self._lock:
+            self._ensure_healthy()
             existing = self._by_address.get(key)
             if existing is not None:
                 if (
@@ -130,18 +162,7 @@ class ContractAddressRegistry:
             encoded = (
                 json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
             ).encode("utf-8")
-            fd = os.open(
-                self.journal_path,
-                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                0o600,
-            )
-            try:
-                with os.fdopen(fd, "ab", closefd=False) as stream:
-                    stream.write(encoded)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            finally:
-                os.close(fd)
+            self._append(encoded)
 
             self._by_address[key] = record
             self._by_contract.setdefault(contract_id, []).append(record)
@@ -152,10 +173,12 @@ class ContractAddressRegistry:
         network = _field(network, "network_invalid")
         address = _field(address, "address_invalid")
         with self._lock:
+            self._ensure_healthy()
             record = self._by_address.get(self._key(chain, network, address))
             return dict(record) if record is not None else None
 
     def addresses_for(self, contract_id: str) -> list[dict[str, Any]]:
         contract_id = _field(contract_id, "contract_id_invalid")
         with self._lock:
+            self._ensure_healthy()
             return [dict(record) for record in self._by_contract.get(contract_id, [])]
