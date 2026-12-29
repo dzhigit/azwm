@@ -97,12 +97,12 @@ The internal `azvm.matrix` module introduces the first event-processing slice:
 5. Repeated `contract_id + event_id` pairs are ignored, preventing duplicate
    crediting.
 
-The familiar 135-unit example follows the four cell payout values:
-**5 + 15 + 45 + 70 = 135**. The broader first-level matrix has 40 cells:
-1 cell at 5, 3 cells at 15, 9 cells at 45, and 27 cells at 70. The test
-contract receives the four current cell occupants and demonstrates those four
-payout amounts. The engine itself does not hardcode 135 or these matrix values;
-they are contract policy.
+The current 1–3–9 matrix policy in `contracts/matrix_139.lua` defines
+40 payout positions: 1 at 5 ZER, 3 at 10 ZER, 9 at 15 ZER, and 27 at
+35 ZER. Completing all 40 positions totals 1,115 ZER. The engine itself does
+not hardcode these matrix values; they are contract policy. One Mint currently
+services at most the first four existing queue positions, subject to the
+135-ZER matrix allocation budget.
 
 The matrix queue must shift as a whole on each new Mint, and a participant's
 payout depends on their current cell. The current test is only a distribution
