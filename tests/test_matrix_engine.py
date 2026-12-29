@@ -692,3 +692,21 @@ def test_state_snapshot_is_deeply_isolated_from_nested_mutation(tmp_path):
     assert FileStateStore(path).snapshot("contract-1") == {
         "nested": {"items": [1, 2]}
     }
+
+
+def test_committed_response_cannot_mutate_internal_state_or_replay_record(tmp_path):
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    fingerprint = "c" * 64
+    result = store.commit(
+        "contract-1",
+        "nested-response-event",
+        [],
+        {"nested": {"items": [1]}},
+        event_fingerprint=fingerprint,
+    )
+
+    result["state"]["nested"]["items"].append(2)
+    replayed = store.replay("contract-1", "nested-response-event", fingerprint)
+
+    assert store.snapshot("contract-1") == {"nested": {"items": [1]}}
+    assert replayed["state"] == {"nested": {"items": [1]}}
