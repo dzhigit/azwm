@@ -161,13 +161,11 @@ def _validate_allocation_budget(
 
 
 def _event_fingerprint(
-    script: str,
     event: dict[str, Any],
     allocation_budget: dict[str, int] | None,
 ) -> str:
-    """Bind an event id to its exact contract source and request payload."""
+    """Bind an event id to the canonical client request, independent of retries."""
     payload = {
-        "script_sha256": hashlib.sha256(script.encode("utf-8")).hexdigest(),
         "event": event,
         "allocation_budget": allocation_budget,
     }
@@ -517,6 +515,21 @@ class MatrixEngine:
         updates = _validate_state_updates(result.get("state_updates", {}))
         return allocations, updates
 
+    def replay_event(
+        self,
+        contract_id: str,
+        event_id: str,
+        event: dict[str, Any],
+        *,
+        allocation_budget: dict[str, int] | None = None,
+    ) -> dict[str, Any] | None:
+        contract_id = _validate_identifier(contract_id, "contract_id_invalid")
+        event_id = _validate_identifier(event_id, "event_id_invalid")
+        if not isinstance(event, dict):
+            raise MatrixValidationError("event_must_be_object")
+        fingerprint = _event_fingerprint(event, allocation_budget)
+        return self.store.replay(contract_id, event_id, fingerprint)
+
     def process_event(
         self,
         contract_id: str,
@@ -535,7 +548,7 @@ class MatrixEngine:
         # Direct in-process Lua execution would bypass the hard wall-time limit.
         from .app import execute_isolated
 
-        fingerprint = _event_fingerprint(script, event, allocation_budget)
+        fingerprint = _event_fingerprint(event, allocation_budget)
         with self._contract_lock(contract_id):
             replayed = self.store.replay(contract_id, event_id, fingerprint)
             if replayed is not None:
