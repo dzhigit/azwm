@@ -671,3 +671,24 @@ def test_payout_status_open_failure_does_not_change_pending_intent(tmp_path, mon
     assert intent["status"] == "pending_review"
     assert "decision_by" not in intent
     assert not store._poisoned
+
+
+def test_state_snapshot_is_deeply_isolated_from_nested_mutation(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    store.commit(
+        "contract-1",
+        "nested-state-event",
+        [],
+        {"nested": {"items": [1, 2]}},
+        event_fingerprint="a" * 64,
+    )
+
+    snapshot = store.snapshot("contract-1")
+    snapshot["nested"]["items"].append(3)
+    snapshot["nested"]["other"] = "mutated"
+
+    assert store.snapshot("contract-1") == {"nested": {"items": [1, 2]}}
+    assert FileStateStore(path).snapshot("contract-1") == {
+        "nested": {"items": [1, 2]}
+    }
