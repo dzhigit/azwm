@@ -60,6 +60,12 @@ def test_reader_rejects_expected_hash_mismatch():
         reader.get_block(12345, expected_hash="ef" * 32)
 
 
+def test_reader_rejects_malformed_expected_hash():
+    reader = ZeroChainBlockReader(lambda method, params: block_payload())
+    with pytest.raises(ValueError, match="zerochain_expected_hash_invalid"):
+        reader.get_block(12345, expected_hash="not-a-hash")
+
+
 @pytest.mark.parametrize("height", [-1, True, 1.5, "123"])
 def test_reader_rejects_invalid_requested_height(height):
     reader = ZeroChainBlockReader(lambda method, params: block_payload())
