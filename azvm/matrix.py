@@ -160,6 +160,27 @@ def _validate_allocation_budget(
     return clean_budget
 
 
+def _event_fingerprint(
+    script: str,
+    event: dict[str, Any],
+    allocation_budget: dict[str, int] | None,
+) -> str:
+    """Bind an event id to its exact contract source and request payload."""
+    payload = {
+        "script_sha256": hashlib.sha256(script.encode("utf-8")).hexdigest(),
+        "event": event,
+        "allocation_budget": allocation_budget,
+    }
+    try:
+        encoded = json.dumps(
+            payload, separators=(",", ":"), sort_keys=True,
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise MatrixValidationError("event_payload_invalid") from exc
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _build_payout_intents(
     contract_id: str,
     event_id: str,
@@ -222,6 +243,7 @@ class FileStateStore:
         self._states: dict[str, dict[str, Any]] = {}
         self._processed: dict[str, set[str]] = {}
         self._payout_intents: dict[str, list[dict[str, Any]]] = {}
+        self._event_records: dict[str, dict[str, dict[str, Any]]] = {}
         self._recover()
 
     def _recover(self) -> None:
@@ -287,6 +309,30 @@ class FileStateStore:
                 except RuntimeError as exc:
                     raise RuntimeError(f"state_journal_invalid:{line_number}") from exc
                 processed.add(event_id)
+                fingerprint = record.get("event_fingerprint")
+                saved_result = record.get("result")
+                if fingerprint is not None and (
+                    not isinstance(fingerprint, str)
+                    or len(fingerprint) != 64
+                    or any(ch not in "0123456789abcdef" for ch in fingerprint)
+                ):
+                    raise RuntimeError(f"state_journal_invalid:{line_number}")
+                if saved_result is not None:
+                    if not isinstance(saved_result, dict):
+                        raise RuntimeError(f"state_journal_invalid:{line_number}")
+                    _validate_json_value(saved_result)
+                    if (
+                        saved_result.get("status") != "processed"
+                        or saved_result.get("event_id") != event_id
+                        or saved_result.get("state") != state
+                        or saved_result.get("payout_intents") != payout_intents
+                        or fingerprint is None
+                    ):
+                        raise RuntimeError(f"state_journal_invalid:{line_number}")
+                self._event_records.setdefault(contract_id, {})[event_id] = {
+                    "fingerprint": fingerprint,
+                    "result": saved_result,
+                }
                 self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
 
     def snapshot(self, contract_id: str) -> dict[str, Any]:
@@ -296,6 +342,19 @@ class FileStateStore:
     def has_processed(self, contract_id: str, event_id: str) -> bool:
         with self._lock:
             return event_id in self._processed.get(contract_id, set())
+
+    def replay(self, contract_id: str, event_id: str, fingerprint: str) -> dict[str, Any] | None:
+        """Return the original committed response, or reject an event-id collision."""
+        with self._lock:
+            if event_id not in self._processed.get(contract_id, set()):
+                return None
+            entry = self._event_records.get(contract_id, {}).get(event_id)
+            if entry is None or entry.get("fingerprint") is None or entry.get("result") is None:
+                raise MatrixValidationError("event_id_legacy_unverifiable")
+            if entry["fingerprint"] != fingerprint:
+                raise MatrixValidationError("event_id_payload_conflict")
+            # JSON round-trip gives the caller a detached copy of the journal result.
+            return json.loads(json.dumps(entry["result"], ensure_ascii=False))
 
     def payout_intents(self, contract_id: str) -> list[dict[str, Any]]:
         """Return a copy of all persisted payout intents for one contract."""
@@ -369,6 +428,7 @@ class FileStateStore:
         state_updates: dict[str, Any],
         *,
         source_event: dict[str, Any] | None = None,
+        event_fingerprint: str,
     ) -> dict[str, Any]:
         contract_id = _validate_identifier(contract_id, "contract_id_invalid")
         event_id = _validate_identifier(event_id, "event_id_invalid")
@@ -382,22 +442,37 @@ class FileStateStore:
             if source_event.get("event_id") != event_id:
                 raise MatrixValidationError("source_event_id_mismatch")
             clean_source_event = dict(source_event)
+        if (
+            not isinstance(event_fingerprint, str)
+            or len(event_fingerprint) != 64
+            or any(ch not in "0123456789abcdef" for ch in event_fingerprint)
+        ):
+            raise MatrixValidationError("event_fingerprint_invalid")
         payout_intents = _build_payout_intents(contract_id, event_id, clean_allocations)
 
         with self._lock:
-            if self.has_processed(contract_id, event_id):
-                return {"status": "duplicate", "event_id": event_id}
+            replayed = self.replay(contract_id, event_id, event_fingerprint)
+            if replayed is not None:
+                return replayed
 
             state = self._states.get(contract_id, {})
             next_state = dict(state)
             _apply_record(next_state, clean_allocations, clean_updates)
 
+            response = {
+                "status": "processed",
+                "event_id": event_id,
+                "state": dict(next_state),
+                "payout_intents": [dict(item) for item in payout_intents],
+            }
             record = {
                 "contract_id": contract_id,
                 "event_id": event_id,
                 "allocations": clean_allocations,
                 "state_updates": clean_updates,
                 "payout_intents": payout_intents,
+                "event_fingerprint": event_fingerprint,
+                "result": response,
                 "recorded_at": int(time.time()),
             }
             if clean_source_event is not None:
@@ -414,13 +489,12 @@ class FileStateStore:
 
             self._states[contract_id] = next_state
             self._processed.setdefault(contract_id, set()).add(event_id)
-            self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
-            return {
-                "status": "processed",
-                "event_id": event_id,
-                "state": dict(next_state),
-                "payout_intents": [dict(item) for item in payout_intents],
+            self._event_records.setdefault(contract_id, {})[event_id] = {
+                "fingerprint": event_fingerprint,
+                "result": response,
             }
+            self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
+            return response
 
 
 class MatrixEngine:
@@ -461,9 +535,11 @@ class MatrixEngine:
         # Direct in-process Lua execution would bypass the hard wall-time limit.
         from .app import execute_isolated
 
+        fingerprint = _event_fingerprint(script, event, allocation_budget)
         with self._contract_lock(contract_id):
-            if self.store.has_processed(contract_id, event_id):
-                return {"status": "duplicate", "event_id": event_id}
+            replayed = self.store.replay(contract_id, event_id, fingerprint)
+            if replayed is not None:
+                return replayed
 
             result = execute_isolated(script, {
                 "event": event,
@@ -483,4 +559,5 @@ class MatrixEngine:
                 allocations,
                 updates,
                 source_event=source_event,
+                event_fingerprint=fingerprint,
             )
