@@ -75,6 +75,9 @@ def lua_to_json(value, depth=0, seen=None, budget=None):
         return value
 
     if isinstance(value, tuple):
+        budget[0] -= len(value)
+        if budget[0] < 0:
+            raise ValueError("result_too_large")
         return [lua_to_json(item, depth + 1, seen, budget) for item in value]
 
     if hasattr(value, "items"):
