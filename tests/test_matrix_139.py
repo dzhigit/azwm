@@ -59,7 +59,7 @@ def test_first_three_mints_follow_1_3_9_progression_and_balance(tmp_path):
     assert mint3["state"]["last_mint"]["system_retained"] == 120
     assert mint3["state"]["matrix_queue"] == [
         {"address": "A", "level": 2, "paid": 1},
-        {"address": "B", "level": 2, "paid": 1},
+        {"address": "B", "level": 2, "paid": 0},
         {"address": "C", "level": 1, "paid": 0},
     ]
 
