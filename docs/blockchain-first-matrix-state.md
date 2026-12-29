@@ -35,6 +35,26 @@ distribution facts are actually committed to ZeroChain would lose correctness.
 It is explicitly forbidden to silently fall back to local history when chain
 recovery fails.
 
+## Verified ZeroChain transaction-data constraint
+
+The public ZeroChain node source at
+https://github.com/zerocurrencycoin/zero defines
+`MAX_OP_RETURN_RELAY = 80` bytes and initializes
+`nMaxDatacarrierBytes` from that value in `src/script/standard.h` and
+`src/script/standard.cpp`. This is a relay/datacarrier policy limit in the
+published source, not proof that every historical block or every deployed
+node has identical policy settings. It does establish that a single ordinary
+OP_RETURN is not a place to serialize four full addresses plus all Mint
+metadata. The protocol must use transaction outputs and/or a compact
+commitment with a separately verifiable event representation; it must not
+pretend the complete matrix state fits in one memo.
+
+The published explorer API describes address transaction pagination and
+transaction lookup, but this alone does not prove that it provides a complete,
+reorg-safe, efficiently pageable contract event stream. A direct full-node
+RPC/indexing strategy still needs to be tested against the deployed ZeroChain
+version and a real testnet transaction.
+
 ## Required chain event model
 
 Before production migration, define and implement a versioned, canonical
@@ -52,15 +72,13 @@ unambiguously bound to:
 
 The transaction outputs themselves are authoritative for transferred amounts
 and recipients; metadata must not be allowed to contradict them. The format
-must fit ZeroChain's actual consensus and relay constraints. Do not assume an
-OP_RETURN payload limit or memo semantics until verified against ZeroChain
-node code and live transaction decoding.
+must fit ZeroChain's actual consensus and relay constraints. The source deposit
+and distribution transaction(s) must be linked by a deterministic protocol
+identifier. Retries must resolve to the same event, never create a second
+distribution.
 
 A Mint is considered committed only after the configured finality policy is
-satisfied and the event transaction is verified as canonical. The source
-deposit and distribution transaction(s) must be linked by a deterministic
-protocol identifier. Retries must resolve to the same event, never create a
-second distribution.
+satisfied and the event transaction is verified as canonical.
 
 ## Rebuild and steady-state algorithm
 
@@ -102,9 +120,8 @@ second distribution.
 
 ### Gate A — chain capability proof
 
-- Confirm ZeroChain's actual transaction metadata/memo/OP_RETURN format and
-  payload limits from the ZeroChain node implementation and a decoded testnet
-  transaction.
+- Verify transaction metadata and payload constraints against the deployed
+  ZeroChain source/version and a decoded testnet transaction.
 - Confirm direct-node RPC/indexing support for historical transactions and
   canonical block checks; document any required txindex/indexer.
 - Demonstrate reading every matrix event and its exact output references from
