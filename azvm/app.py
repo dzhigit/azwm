@@ -243,7 +243,7 @@ def execute(request: ExecuteRequest):
 
 
 
-_registry_path = os.environ.get("AZVM_CONTRACT_REGISTRY_PATH", "/data/contracts-lifecycle.jsonl")
+_registry_path = os.environ.get("AZVM_CONTRACT_REGISTRY_PATH", "/tmp/azvm-contracts-lifecycle.jsonl")
 contract_registry = ContractLifecycleRegistry(_registry_path)
 
 
