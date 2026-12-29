@@ -334,7 +334,10 @@ def process_active_contract_event(
         raise lifecycle_http_error(exc) from exc
     except Exception as exc:
         code = str(exc)
+        if code in {"event_id_payload_conflict", "event_id_legacy_unverifiable"}:
+            raise HTTPException(status_code=409, detail=code) from exc
         if code in {
+            "event_payload_invalid",
             "matrix_event_rejected",
             "matrix_result_invalid",
             "matrix_allocation_invalid",
