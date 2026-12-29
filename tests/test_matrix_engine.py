@@ -268,3 +268,73 @@ def test_matrix_recovery_fails_closed_on_truncated_journal_tail(tmp_path):
 
     with pytest.raises(RuntimeError, match="state_journal_truncated:2"):
         FileStateStore(path)
+
+
+
+def test_matrix_commit_does_not_update_memory_when_journal_open_fails(tmp_path, monkeypatch):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    original_open = __import__("os").open
+
+    def fail_journal_open(target, flags, mode=0o777):
+        if str(target) == str(path):
+            raise OSError("simulated_journal_open_failure")
+        return original_open(target, flags, mode)
+
+    import azvm.matrix as matrix_module
+
+    monkeypatch.setattr(matrix_module.os, "open", fail_journal_open)
+    with pytest.raises(OSError, match="simulated_journal_open_failure"):
+        store.commit(
+            "contract-1",
+            "tx-before-append",
+            [{"recipient": "A", "asset": "ZER", "amount_units": 7}],
+            {"checkpoint": "not_committed"},
+            event_fingerprint="b" * 64,
+        )
+
+    assert store.snapshot("contract-1") == {}
+    assert not store.has_processed("contract-1", "tx-before-append")
+    assert not path.exists()
+
+
+def test_matrix_commit_recovers_when_fsync_reports_error_after_append(
+    tmp_path, monkeypatch
+):
+    import azvm.matrix as matrix_module
+
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    original_fsync = matrix_module.os.fsync
+
+    def fsync_then_report_error(fd):
+        original_fsync(fd)
+        raise OSError("simulated_post_fsync_error")
+
+    monkeypatch.setattr(matrix_module.os, "fsync", fsync_then_report_error)
+    with pytest.raises(OSError, match="simulated_post_fsync_error"):
+        store.commit(
+            "contract-1",
+            "tx-after-append",
+            [{"recipient": "A", "asset": "ZER", "amount_units": 11}],
+            {"checkpoint": "journaled"},
+            event_fingerprint="c" * 64,
+        )
+
+    # The live instance must not claim success after the failed commit call.
+    assert store.snapshot("contract-1") == {}
+    assert not store.has_processed("contract-1", "tx-after-append")
+
+    # The journal is authoritative after restart: if the complete record
+    # survived, recovery restores it and retries return the original result.
+    monkeypatch.setattr(matrix_module.os, "fsync", original_fsync)
+    recovered = FileStateStore(path)
+    assert recovered.snapshot("contract-1") == {
+        "checkpoint": "journaled",
+        "balance:ZER:A": 11,
+    }
+    replayed = recovered.replay("contract-1", "tx-after-append", "c" * 64)
+    assert replayed is not None
+    assert replayed["status"] == "processed"
+    assert replayed["state"]["balance:ZER:A"] == 11
+    assert len(recovered.payout_intents("contract-1")) == 1
