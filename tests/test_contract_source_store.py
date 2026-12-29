@@ -110,3 +110,15 @@ def test_source_store_does_not_publish_after_short_temp_file_write(tmp_path, mon
     digest = store.digest(source)
     assert not (store.root / f"{digest}.lua").exists()
     assert not list(store.root.glob(".source-*"))
+
+def test_source_store_rejects_unpaired_unicode_surrogates(tmp_path):
+    import pytest
+
+    from azvm.contract_source_store import ContractSourceError
+
+    store = ContractSourceStore(tmp_path / "sources")
+    with pytest.raises(
+        ContractSourceError, match="contract_source_encoding_invalid"
+    ):
+        store.put("\ud800")
+
