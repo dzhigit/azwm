@@ -118,7 +118,9 @@ class ZeroChainInsightAdapter:
             raise ZeroChainVerificationError("zerochain_network_status_invalid")
         if info["testnet"] != (self.network == "testnet"):
             raise ZeroChainVerificationError("zerochain_network_mismatch")
-        _positive_int(info.get("blocks"), "zerochain_chain_height_invalid")
+        chain_height = _positive_int(
+            info.get("blocks"), "zerochain_chain_height_invalid"
+        )
 
         tx = self._get(f"tx/{tx_id}")
         if tx.get("txid") != tx_id:
@@ -137,6 +139,11 @@ class ZeroChainInsightAdapter:
         ):
             raise ZeroChainVerificationError("zerochain_block_hash_invalid")
         block_height = _positive_int(block_height, "zerochain_block_height_invalid", allow_zero=True)
+        if block_height > chain_height:
+            raise ZeroChainVerificationError("zerochain_block_height_ahead_of_tip")
+        expected_confirmations = chain_height - block_height + 1
+        if confirmations != expected_confirmations:
+            raise ZeroChainVerificationError("zerochain_confirmations_inconsistent")
         if confirmations < self.min_confirmations:
             raise ZeroChainPendingError("zerochain_confirmations_insufficient")
 
@@ -153,11 +160,12 @@ class ZeroChainInsightAdapter:
             raise ZeroChainVerificationError("zerochain_block_hash_mismatch")
         if block.get("isMainChain") is not True:
             raise ZeroChainVerificationError("zerochain_block_not_main_chain")
-        if block.get("height") != block_height:
+        returned_height = block.get("height")
+        if type(returned_height) is not int or returned_height != block_height:
             raise ZeroChainVerificationError("zerochain_block_height_mismatch")
         block_confirmations = block.get("confirmations")
-        if type(block_confirmations) is not int or block_confirmations < self.min_confirmations:
-            raise ZeroChainPendingError("zerochain_block_confirmations_insufficient")
+        if type(block_confirmations) is not int or block_confirmations != expected_confirmations:
+            raise ZeroChainVerificationError("zerochain_block_confirmations_inconsistent")
 
         canonical = self._get(f"block-index/{block_height}")
         canonical_hash = canonical.get("blockHash")
