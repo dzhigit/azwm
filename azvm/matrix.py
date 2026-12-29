@@ -490,7 +490,7 @@ class FileStateStore:
             response = {
                 "status": "processed",
                 "event_id": event_id,
-                "state": dict(next_state),
+                "state": copy.deepcopy(next_state),
                 "payout_intents": [dict(item) for item in payout_intents],
             }
             record = {
@@ -512,10 +512,10 @@ class FileStateStore:
             self._processed.setdefault(contract_id, set()).add(event_id)
             self._event_records.setdefault(contract_id, {})[event_id] = {
                 "fingerprint": event_fingerprint,
-                "result": response,
+                "result": copy.deepcopy(response),
             }
             self._payout_intents.setdefault(contract_id, []).extend(payout_intents)
-            return response
+            return copy.deepcopy(response)
 
 
 class MatrixEngine:
