@@ -308,25 +308,27 @@ class FileStateStore:
                     raise RuntimeError(f"state_journal_invalid:{line_number}") from exc
                 processed.add(event_id)
                 fingerprint = record.get("event_fingerprint")
-                saved_result = record.get("result")
+                saved_result_state = record.get("result_state")
                 if fingerprint is not None and (
                     not isinstance(fingerprint, str)
                     or len(fingerprint) != 64
                     or any(ch not in "0123456789abcdef" for ch in fingerprint)
                 ):
                     raise RuntimeError(f"state_journal_invalid:{line_number}")
-                if saved_result is not None:
-                    if not isinstance(saved_result, dict):
+                if saved_result_state is not None:
+                    if not isinstance(saved_result_state, dict):
                         raise RuntimeError(f"state_journal_invalid:{line_number}")
-                    _validate_json_value(saved_result)
-                    if (
-                        saved_result.get("status") != "processed"
-                        or saved_result.get("event_id") != event_id
-                        or saved_result.get("state") != state
-                        or saved_result.get("payout_intents") != payout_intents
-                        or fingerprint is None
-                    ):
+                    _validate_json_value(saved_result_state)
+                    if saved_result_state != state or fingerprint is None:
                         raise RuntimeError(f"state_journal_invalid:{line_number}")
+                    saved_result = {
+                        "status": "processed",
+                        "event_id": event_id,
+                        "state": saved_result_state,
+                        "payout_intents": [dict(item) for item in payout_intents],
+                    }
+                else:
+                    saved_result = None
                 self._event_records.setdefault(contract_id, {})[event_id] = {
                     "fingerprint": fingerprint,
                     "result": saved_result,
@@ -470,7 +472,7 @@ class FileStateStore:
                 "state_updates": clean_updates,
                 "payout_intents": payout_intents,
                 "event_fingerprint": event_fingerprint,
-                "result": response,
+                "result_state": dict(next_state),
                 "recorded_at": int(time.time()),
             }
             if clean_source_event is not None:
