@@ -326,3 +326,36 @@ def test_matrix_contract_rejects_blank_or_oversized_queue_addresses():
             },
         )
         assert result == {"accepted": False}
+
+
+def test_matrix_contract_stops_at_first_unaffordable_fifo_position():
+    from azvm.app import execute_lua
+
+    queue = [
+        {"address": f"L4-{index}", "level": 4, "paid": 0}
+        for index in range(1, 6)
+    ]
+    result = execute_lua(
+        CONTRACT,
+        {
+            "event": {
+                "amount_units": 150,
+                "participant": "NEW",
+                "referrer": "REF",
+            },
+            "state": {"matrix_queue": queue},
+        },
+    )
+
+    assert result["accepted"] is True
+    assert [item["recipient"] for item in result["allocations"]] == [
+        "REF", "L4-1", "L4-2", "L4-3"
+    ]
+    assert result["state_updates"]["last_mint"]["matrix_paid"] == 105
+    assert result["state_updates"]["last_mint"]["system_retained"] == 30
+    assert result["state_updates"]["matrix_queue"] == [
+        {"address": "L4-4", "level": 4, "paid": 0},
+        {"address": "L4-5", "level": 4, "paid": 0},
+        {"address": "NEW", "level": 1, "paid": 0},
+    ]
+    assert len(result["state_updates"]["last_mint"]["processed"]) == 3
