@@ -110,11 +110,14 @@ class ZeroChainInsightBlockReader:
                 self._transaction_fetcher(normalized_txid),
                 "zerochain_insight_transaction_invalid",
             )
-            if tx.get("txid", "").lower() != normalized_txid:
+            returned_txid = tx.get("txid")
+            if not isinstance(returned_txid, str) or returned_txid.lower() != normalized_txid:
                 raise ZeroChainInsightReadError("zerochain_insight_transaction_hash_mismatch")
-            if tx.get("blockhash", "").lower() != block_hash.lower():
+            tx_block_hash = tx.get("blockhash")
+            if not isinstance(tx_block_hash, str) or tx_block_hash.lower() != block_hash.lower():
                 raise ZeroChainInsightReadError("zerochain_insight_transaction_block_mismatch")
-            if tx.get("confirmations", 0) < 1:
+            tx_confirmations = tx.get("confirmations")
+            if type(tx_confirmations) is not int or tx_confirmations < 1:
                 raise ZeroChainInsightReadError("zerochain_insight_transaction_not_confirmed")
 
             raw_inputs = tx.get("vin")
