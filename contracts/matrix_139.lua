@@ -9,6 +9,10 @@ local LEVELS = {
     { amount = 35, required = 27 }
 }
 
+local function is_integer(value)
+    return type(value) == "number" and value % 1 == 0
+end
+
 local function copy_queue(queue)
     local result = {}
     for i, item in ipairs(queue or {}) do
@@ -34,22 +38,35 @@ function execute(input)
     if type(referrer) ~= "string" or referrer == "" then
         return { accepted = false }
     end
+    if not is_integer(mint_number) or mint_number < 1 then
+        return { accepted = false }
+    end
 
     local queue = copy_queue(state.matrix_queue or {})
     local completed_addresses = {}
     for address, completed in pairs(state.completed_addresses or {}) do
-        if completed == true then
-            completed_addresses[address] = true
+        if type(address) ~= "string" or address == "" or completed ~= true then
+            return { accepted = false }
         end
+        completed_addresses[address] = true
     end
 
-    -- Fail closed if persisted state already contains an empty or duplicate address.
+    -- Validate the entire persisted queue before paying anyone. Invalid
+    -- progress or a completed address still in the queue must never be paid.
     local seen_addresses = {}
     for _, member in ipairs(queue) do
         if type(member.address) ~= "string" or member.address == "" then
             return { accepted = false }
         end
-        if seen_addresses[member.address] then
+        if seen_addresses[member.address] or completed_addresses[member.address] then
+            return { accepted = false }
+        end
+        local level = member.level
+        local paid = member.paid
+        if not is_integer(level) or level < 1 or level > #LEVELS then
+            return { accepted = false }
+        end
+        if not is_integer(paid) or paid < 0 or paid >= LEVELS[level].required then
             return { accepted = false }
         end
         seen_addresses[member.address] = true
@@ -65,43 +82,40 @@ function execute(input)
     local slots = math.min(#queue, 4)
     for i = 1, slots do
         local member = queue[i]
-        local level = member.level or 1
-        local paid = member.paid or 0
+        local level = member.level
+        local paid = member.paid
         local paid_level = level
         local rule = LEVELS[level]
 
-        if rule then
-            -- Preserve FIFO and the 135-unit matrix budget. If the next
-            -- participant cannot be paid in full, stop this Mint's matrix
-            -- processing; do not reject the entire Mint or skip ahead.
-            if matrix_paid + rule.amount > 135 then
-                break
-            end
-            table.insert(allocations, {
-                recipient = member.address,
-                asset = "ZER",
-                amount_units = rule.amount
-            })
-            matrix_paid = matrix_paid + rule.amount
-            paid = paid + 1
-            if paid >= rule.required and level < 4 then
-                level = level + 1
-                paid = 0
-            end
-            member.level = level
-            member.paid = paid
-            if level == 4 and paid >= LEVELS[4].required then
-                completed_addresses[member.address] = true
-                member.completed = true
-            end
-            table.insert(processed, {
-                address = member.address,
-                level_paid = paid_level,
-                amount_units = rule.amount,
-                progress = paid,
-                next_level = level
-            })
+        -- Preserve FIFO and the 135-unit matrix budget. If the next
+        -- participant cannot be paid in full, stop; do not skip ahead.
+        if matrix_paid + rule.amount > 135 then
+            break
         end
+        table.insert(allocations, {
+            recipient = member.address,
+            asset = "ZER",
+            amount_units = rule.amount
+        })
+        matrix_paid = matrix_paid + rule.amount
+        paid = paid + 1
+        if paid >= rule.required and level < 4 then
+            level = level + 1
+            paid = 0
+        end
+        member.level = level
+        member.paid = paid
+        if level == 4 and paid >= LEVELS[4].required then
+            completed_addresses[member.address] = true
+            member.completed = true
+        end
+        table.insert(processed, {
+            address = member.address,
+            level_paid = paid_level,
+            amount_units = rule.amount,
+            progress = paid,
+            next_level = level
+        })
     end
 
     if matrix_paid > 135 then
@@ -109,7 +123,6 @@ function execute(input)
     end
 
     -- Fully paid participants are permanently retired from the matrix.
-    -- Keep a compact tombstone so later Mints cannot silently re-enroll them.
     local active_queue = {}
     for _, member in ipairs(queue) do
         if not member.completed then
@@ -118,8 +131,8 @@ function execute(input)
     end
     queue = active_queue
 
-    -- An existing address remains in its current position. A completed address
-    -- can never re-enter the queue, even if it appears as a later participant.
+    -- Existing addresses keep their FIFO position; completed addresses
+    -- can never re-enter the queue.
     if not seen_addresses[participant] and not completed_addresses[participant] then
         table.insert(queue, { address = participant, level = 1, paid = 0 })
     end
