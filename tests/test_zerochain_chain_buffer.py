@@ -108,3 +108,34 @@ def test_buffer_rejects_invalid_capacity(capacity):
 def test_buffer_rejects_invalid_pop_batch_size(batch_size):
     with pytest.raises(ValueError, match="zerochain_buffer_batch_size_invalid"):
         InMemoryTransactionBuffer().pop_batch(max_items=batch_size)
+
+
+
+def test_buffer_reset_discards_orphaned_work_and_resumes_from_verified_ancestor():
+    first = scanned_block(10, "a", "0" * 64)
+    orphan = scanned_block(11, "b", first.block_hash)
+    replacement = scanned_block(11, "c", first.block_hash)
+    next_block = scanned_block(12, "d", replacement.block_hash)
+    buffer = InMemoryTransactionBuffer()
+    buffer.append_blocks((first, orphan))
+
+    buffer.reset_to_checkpoint(height=10, block_hash=first.block_hash)
+    assert len(buffer) == 0
+    assert buffer.last_block == (10, first.block_hash)
+
+    assert buffer.append_blocks((replacement, next_block)) == 4
+    assert buffer.last_block == (12, next_block.block_hash)
+    assert [item.block_hash for item in buffer.pop_batch(max_items=4)] == [
+        replacement.block_hash, replacement.block_hash,
+        next_block.block_hash, next_block.block_hash,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("height", "block_hash"),
+    [(None, "a" * 64), (1, None), (-1, "a" * 64), (1.0, "a" * 64), (1, "bad")],
+)
+def test_buffer_rejects_invalid_reset_checkpoint(height, block_hash):
+    buffer = InMemoryTransactionBuffer()
+    with pytest.raises(ValueError, match="zerochain_buffer_checkpoint_invalid"):
+        buffer.reset_to_checkpoint(height=height, block_hash=block_hash)
