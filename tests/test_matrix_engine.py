@@ -467,3 +467,55 @@ def test_contract_cannot_overwrite_engine_owned_balance_namespace(tmp_path):
 
     assert engine.store.snapshot("contract-attacker") == {}
     assert not engine.store.has_processed("contract-attacker", "event-1")
+
+
+@pytest.mark.parametrize(
+    ("contract", "allocation_budget", "error"),
+    [
+        (
+            'function execute(input) error("contract_failure") end',
+            None,
+            "lua_execution_failed",
+        ),
+        (
+            'function execute(input) return "malformed-result" end',
+            None,
+            "matrix_event_rejected",
+        ),
+        (
+            """
+            function execute(input)
+                return {
+                    accepted = true,
+                    allocations = {
+                        { recipient = "A", asset = "ZER", amount_units = 5 }
+                    },
+                    state_updates = { checkpoint = "must_not_commit" }
+                }
+            end
+            """,
+            {"ZER": 4},
+            "matrix_allocation_exceeds_budget",
+        ),
+    ],
+)
+def test_matrix_execution_failures_never_partially_commit(
+    tmp_path, contract, allocation_budget, error
+):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    engine = MatrixEngine(store)
+
+    with pytest.raises((MatrixValidationError, ValueError), match=error):
+        engine.process_event(
+            "contract-atomic",
+            "event-failure",
+            contract,
+            {},
+            allocation_budget=allocation_budget,
+        )
+
+    assert store.snapshot("contract-atomic") == {}
+    assert not store.has_processed("contract-atomic", "event-failure")
+    assert store.payout_intents("contract-atomic") == []
+    assert not path.exists()
