@@ -8,7 +8,7 @@ def output(script_hex):
 
 
 def test_op_return_direct_push_decodes_payload_and_contract_trigger():
-    item = output("6a" + "0f" + b"ALTYN:CONTRACT:MINT".hex())
+    item = output("6a" + "13" + b"ALTYN:CONTRACT:MINT".hex())
     assert item.is_op_return
     assert item.op_return_payload == b"ALTYN:CONTRACT:MINT"
     assert item.op_return_script_valid
@@ -24,9 +24,9 @@ def test_op_return_direct_push_decodes_payload_and_contract_trigger():
     ("script_hex", "expected"),
     [
         ("6a00", b""),
-        ("6a4c0f" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
-        ("6a4d0f00" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
-        ("6a4e0f000000" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
+        ("6a4c13" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
+        ("6a4d1300" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
+        ("6a4e13000000" + b"ALTYN:CONTRACT:MINT".hex(), b"ALTYN:CONTRACT:MINT"),
     ],
 )
 def test_op_return_pushdata_variants(script_hex, expected):
