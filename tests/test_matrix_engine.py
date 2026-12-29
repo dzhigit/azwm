@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -209,3 +210,39 @@ def test_matrix_replays_original_result_after_contract_source_change(tmp_path):
 
     assert replayed["state"]["version"] == 1
     assert store.snapshot("contract-1")["version"] == 1
+
+
+
+def test_concurrent_same_event_commits_exactly_once(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ZER", amount_units = 23 }
+            },
+            state_updates = { committed_event = input.event_id }
+        }
+    end
+    """
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+
+    def submit(_):
+        return engine.process_event(
+            "contract-1", "tx-concurrent", contract, {"source": "same-mint"}
+        )
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(submit, range(24)))
+
+    assert all(result == results[0] for result in results)
+    assert results[0]["status"] == "processed"
+    assert results[0]["state"]["balance:ZER:A"] == 23
+    assert store.snapshot("contract-1")["balance:ZER:A"] == 23
+    assert len(store.payout_intents("contract-1")) == 1
+    assert store.has_processed("contract-1", "tx-concurrent")
+
+    recovered = FileStateStore(tmp_path / "journal.jsonl")
+    assert recovered.snapshot("contract-1")["balance:ZER:A"] == 23
+    assert len(recovered.payout_intents("contract-1")) == 1
