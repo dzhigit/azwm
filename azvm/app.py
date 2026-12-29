@@ -9,6 +9,8 @@ import os
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from lupa import LuaMemoryError, LuaRuntime
 
@@ -24,6 +26,21 @@ from .matrix import (
 logger = logging.getLogger("azvm")
 
 app = FastAPI(title="AZVM Runtime", version="0.1.0")
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error_handler(request, exc):
+    # Do not echo rejected input values: malformed Unicode (e.g. lone
+    # surrogates) cannot be encoded by Starlette's default JSON response.
+    errors = [
+        {
+            "loc": list(error.get("loc", ())),
+            "msg": error.get("msg", "Invalid request"),
+            "type": error.get("type", "validation_error"),
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 MAX_SCRIPT_BYTES = 64 * 1024
 MAX_INPUT_BYTES = 64 * 1024
