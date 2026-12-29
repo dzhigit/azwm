@@ -89,3 +89,41 @@ def test_registry_rejects_empty_signer_reference(tmp_path):
             contract_id="contract-A", chain="ZeroChain", network="mainnet",
             address="t1same", signer_ref="",
         )
+
+
+def test_registry_fails_closed_after_uncertain_fsync_and_recovers(tmp_path, monkeypatch):
+    import os
+    import azvm.registry as registry_module
+
+    path = tmp_path / "addresses.jsonl"
+    registry = ContractAddressRegistry(path)
+    original_fsync = os.fsync
+
+    def fsync_then_fail(fd):
+        original_fsync(fd)
+        raise OSError("simulated_registry_fsync_failure")
+
+    monkeypatch.setattr(registry_module.os, "fsync", fsync_then_fail)
+    with pytest.raises(OSError, match="simulated_registry_fsync_failure"):
+        registry.register(
+            contract_id="contract-A",
+            chain="ZeroChain",
+            network="mainnet",
+            address="t1same",
+        )
+
+    with pytest.raises(RuntimeError, match="address_registry_uncertain_restart_required"):
+        registry.resolve(chain="ZeroChain", network="mainnet", address="t1same")
+    with pytest.raises(RuntimeError, match="address_registry_uncertain_restart_required"):
+        registry.register(
+            contract_id="contract-A",
+            chain="ZeroChain",
+            network="mainnet",
+            address="t1same",
+        )
+
+    monkeypatch.setattr(registry_module.os, "fsync", original_fsync)
+    recovered = ContractAddressRegistry(path)
+    assert recovered.resolve(
+        chain="ZeroChain", network="mainnet", address="t1same"
+    )["contract_id"] == "contract-A"
