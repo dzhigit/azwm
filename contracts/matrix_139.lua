@@ -71,6 +71,12 @@ function execute(input)
         local rule = LEVELS[level]
 
         if rule then
+            -- Preserve FIFO and the 135-unit matrix budget. If the next
+            -- participant cannot be paid in full, stop this Mint's matrix
+            -- processing; do not reject the entire Mint or skip ahead.
+            if matrix_paid + rule.amount > 135 then
+                break
+            end
             table.insert(allocations, {
                 recipient = member.address,
                 asset = "ZER",

@@ -112,3 +112,39 @@ def test_one_participant_receives_exactly_40_grid_payouts(tmp_path):
     assert state["completed_addresses"] == {"A": True}
     assert len(participant_payouts) == 40
     assert participant_payouts[-1] == 35
+
+def test_multiple_participants_complete_without_exceeding_matrix_budget(tmp_path):
+    journal = tmp_path / "matrix-multiple-participants.jsonl"
+    engine = MatrixEngine(FileStateStore(journal))
+    participants = ("A", "B", "C", "D", "E", "F")
+    payouts = {address: [] for address in participants}
+
+    # Enroll six distinct participants, then keep processing Mints until
+    # every participant has received the complete 40-payment cycle.
+    for mint_number in range(1, 501):
+        participant = participants[min(mint_number - 1, len(participants) - 1)]
+        result = run_mint(engine, mint_number, participant)
+
+        assert result["status"] == "processed"
+        assert allocation_total(result) <= 150
+        assert result["state"]["last_mint"]["matrix_paid"] <= 135
+
+        for item in result["payout_intents"]:
+            if item["recipient"] in payouts:
+                payouts[item["recipient"]].append(item["amount_units"])
+
+        state = result["state"]
+        if len(state.get("completed_addresses", {})) == len(participants):
+            break
+
+    expected = [5] + [10] * 3 + [15] * 9 + [35] * 27
+    for address in participants:
+        assert payouts[address] == expected
+        assert len(payouts[address]) == 40
+        assert sum(payouts[address]) == 1115
+
+    final_state = engine.store.snapshot("matrix-139-test")
+    assert final_state["matrix_queue"] == []
+    assert final_state["completed_addresses"] == {
+        address: True for address in participants
+    }
