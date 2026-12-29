@@ -2,7 +2,6 @@ import json
 import logging
 import math
 import multiprocessing
-import queue
 import threading
 import time
 import hmac
@@ -174,12 +173,12 @@ def execute_lua(script: str, input_data: dict[str, Any]):
     return lua_to_json(entrypoint(runtime.globals().input))
 
 
-def _lua_worker(script, input_data, output):
+def _lua_worker(script: str, input_data: dict[str, Any], output) -> None:
     try:
-        output.put({"ok": True, "result": execute_lua(script, input_data)})
+        output.send({"ok": True, "result": execute_lua(script, input_data)})
     except LuaMemoryError:
         logger.warning("AZVM Lua memory limit exceeded")
-        output.put({"ok": False, "error": "memory_limit_exceeded"})
+        output.send({"ok": False, "error": "memory_limit_exceeded"})
     except Exception as exc:
         message = str(exc).lower()
         if "instruction_limit_exceeded" in message:
@@ -188,38 +187,46 @@ def _lua_worker(script, input_data, output):
         else:
             error = "lua_execution_failed"
             logger.exception("AZVM Lua worker execution failed")
-        output.put({"ok": False, "error": error})
+        output.send({"ok": False, "error": error})
+    finally:
+        output.close()
 
 
 def execute_isolated(script, input_data):
-    # Read the worker result while it is running. Joining first can deadlock
-    # when multiprocessing.Queue's feeder pipe fills with a large result.
+    # A one-way Pipe avoids Queue's feeder thread and semaphore lifecycle.
+    # The parent reads while the worker sends, so large results cannot fill
+    # the pipe and deadlock the child during process shutdown.
     context = multiprocessing.get_context("spawn")
-    output = context.Queue(maxsize=1)
-    process = context.Process(target=_lua_worker, args=(script, input_data, output))
-    process.start()
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(target=_lua_worker, args=(script, input_data, sender))
+    started = False
     deadline = time.monotonic() + EXECUTION_TIMEOUT_SECONDS
 
     try:
+        process.start()
+        started = True
+        sender.close()
+
         remaining = max(0.0, deadline - time.monotonic())
+        if not receiver.poll(remaining):
+            raise TimeoutError("execution_timeout")
+
         try:
-            result = output.get(timeout=remaining)
-        except queue.Empty as exc:
-            if process.is_alive():
-                process.terminate()
-                process.join()
-                raise TimeoutError("execution_timeout") from exc
-            process.join()
+            result = receiver.recv()
+        except EOFError as exc:
             raise RuntimeError("runtime_process_failed") from exc
 
         process.join(max(0.0, deadline - time.monotonic()))
         if process.is_alive():
-            process.terminate()
-            process.join()
             raise TimeoutError("execution_timeout")
     finally:
-        output.close()
-        output.join_thread()
+        sender.close()
+        receiver.close()
+        if started:
+            if process.is_alive():
+                process.terminate()
+            process.join()
+            process.close()
 
     if not result["ok"]:
         raise ValueError(result["error"])
