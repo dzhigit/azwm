@@ -33,6 +33,14 @@ class ActiveContractExecutor:
         *,
         allocation_budget: dict[str, int] | None = None,
     ) -> dict[str, Any]:
+        # A committed event must remain replayable even if its contract is
+        # paused or upgraded after the original request was committed.
+        replayed = self.engine.replay_event(
+            contract_id, event_id, event, allocation_budget=allocation_budget
+        )
+        if replayed is not None:
+            return replayed
+
         active = self.lifecycle.active_version(contract_id=contract_id)
         if active is None:
             raise ContractExecutionError("contract_not_active")
