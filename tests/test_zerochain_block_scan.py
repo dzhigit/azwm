@@ -50,7 +50,7 @@ def verbose_block():
                     {
                         "n": 1,
                         "valueZat": 0,
-                        "scriptPubKey": {"hex": "6a2042" * 1, "addresses": []},
+                        "scriptPubKey": {"hex": "6a01ab", "addresses": []},
                     },
                 ],
             },
@@ -78,7 +78,7 @@ def test_parses_verbose_block_and_preserves_integer_outputs_and_scripts():
     assert mint.outputs[0].address == RECIPIENT
     assert mint.outputs[1].amount_units == 0
     assert mint.outputs[1].is_op_return is True
-    assert mint.outputs[1].script_hex == "6a2042"
+    assert mint.outputs[1].script_hex == "6a01ab"
 
 
 @pytest.mark.parametrize(
