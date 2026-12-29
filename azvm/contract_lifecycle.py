@@ -62,6 +62,7 @@ class ContractLifecycleRegistry:
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._versions: dict[tuple[str, str], dict[str, Any]] = {}
+        self._poisoned = False
         self._recover()
 
     @staticmethod
@@ -96,10 +97,15 @@ class ContractLifecycleRegistry:
             "changed_at": changed_at,
         }
 
+    def _ensure_healthy(self) -> None:
+        if self._poisoned:
+            raise RuntimeError("contract_lifecycle_store_uncertain_restart_required")
+
     def _append(self, record: dict[str, Any]) -> None:
         encoded = (
-            json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
+            json.dumps(record, separators=(",", ":"), sort_keys=True) + "\\n"
         ).encode("utf-8")
+        was_missing = not self.journal_path.exists()
         fd = os.open(
             self.journal_path,
             os.O_WRONLY | os.O_CREAT | os.O_APPEND,
@@ -110,6 +116,17 @@ class ContractLifecycleRegistry:
                 stream.write(encoded)
                 stream.flush()
                 os.fsync(stream.fileno())
+            if was_missing:
+                dir_fd = os.open(self.journal_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+        except Exception:
+            # A failed fsync can happen after the complete record reached disk.
+            # Do not continue with stale in-memory state; restart and replay the journal.
+            self._poisoned = True
+            raise
         finally:
             os.close(fd)
 
@@ -153,6 +170,7 @@ class ContractLifecycleRegistry:
         artifact_sha = _sha(artifact_sha, "artifact_sha_invalid")
         key = self._key(contract_id, version)
         with self._lock:
+            self._ensure_healthy()
             existing = self._versions.get(key)
             if existing is not None:
                 if (
@@ -192,6 +210,7 @@ class ContractLifecycleRegistry:
             raise ContractLifecycleError("contract_reason_invalid")
         key = self._key(contract_id, version)
         with self._lock:
+            self._ensure_healthy()
             current = self._versions.get(key)
             if current is None:
                 raise ContractLifecycleError("contract_version_not_found")
@@ -219,12 +238,14 @@ class ContractLifecycleRegistry:
         contract_id = _identifier(contract_id, "contract_id_invalid")
         version = _identifier(version, "contract_version_invalid")
         with self._lock:
+            self._ensure_healthy()
             record = self._versions.get(self._key(contract_id, version))
             return dict(record) if record is not None else None
 
     def versions(self, *, contract_id: str) -> list[dict[str, Any]]:
         contract_id = _identifier(contract_id, "contract_id_invalid")
         with self._lock:
+            self._ensure_healthy()
             return [
                 dict(record)
                 for (item_id, _), record in sorted(self._versions.items())
@@ -234,6 +255,7 @@ class ContractLifecycleRegistry:
     def active_version(self, *, contract_id: str) -> dict[str, Any] | None:
         contract_id = _identifier(contract_id, "contract_id_invalid")
         with self._lock:
+            self._ensure_healthy()
             active = [
                 record for (item_id, _), record in self._versions.items()
                 if item_id == contract_id and record["status"] == "ACTIVE"
