@@ -5,6 +5,7 @@ already-verified events supplied by a trusted adapter.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -367,7 +368,7 @@ class FileStateStore:
     def snapshot(self, contract_id: str) -> dict[str, Any]:
         with self._lock:
             self._ensure_healthy()
-            return dict(self._states.get(contract_id, {}))
+            return copy.deepcopy(self._states.get(contract_id, {}))
 
     def has_processed(self, contract_id: str, event_id: str) -> bool:
         with self._lock:
