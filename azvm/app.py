@@ -49,7 +49,7 @@ class ContractSourceUploadRequest(BaseModel):
 class ContractEventRequest(BaseModel):
     event_id: str = Field(min_length=1, max_length=256)
     event: dict[str, Any] = Field(default_factory=dict)
-    allocation_budget: dict[str, StrictInt] | None = None
+    allocation_budget: dict[str, StrictInt] | None = Field(default=None, max_length=64)
 
 
 class ExecuteRequest(BaseModel):
