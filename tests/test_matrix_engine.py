@@ -586,3 +586,88 @@ def test_balance_overflow_does_not_partially_commit_or_create_payout_intent(tmp_
     assert store.snapshot("contract-overflow") == before_state
     assert store.payout_intents("contract-overflow") == before_intents
     assert not store.has_processed("contract-overflow", "event-overflow")
+
+
+def test_payout_status_is_audited_idempotent_and_recovered(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    engine = MatrixEngine(store)
+    result = engine.process_event(
+        "contract-payout",
+        "event-payout",
+        """
+        function execute(input)
+            return {
+                accepted = true,
+                allocations = {
+                    { recipient = "ALICE", asset = "ZER", amount_units = 12 }
+                },
+                state_updates = {}
+            }
+        end
+        """,
+        {},
+    )
+    intent_id = result["payout_intents"][0]["intent_id"]
+
+    approved = store.update_payout_status(
+        "contract-payout", intent_id, "approved", actor="reviewer-1", note="checked"
+    )
+    duplicate = store.update_payout_status(
+        "contract-payout", intent_id, "approved", actor="reviewer-2"
+    )
+
+    assert approved["status"] == "updated"
+    assert approved["payout_intent"]["status"] == "approved"
+    assert duplicate["status"] == "duplicate"
+    assert duplicate["payout_intent"]["decision_by"] == "reviewer-1"
+
+    recovered = FileStateStore(path)
+    restored = recovered.payout_intents("contract-payout")[0]
+    assert restored["status"] == "approved"
+    assert restored["decision_by"] == "reviewer-1"
+    assert restored["decision_note"] == "checked"
+
+
+def test_payout_status_open_failure_does_not_change_pending_intent(tmp_path, monkeypatch):
+    import os
+    import azvm.matrix as matrix_module
+
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    result = MatrixEngine(store).process_event(
+        "contract-payout",
+        "event-payout",
+        """
+        function execute(input)
+            return {
+                accepted = true,
+                allocations = {
+                    { recipient = "ALICE", asset = "ZER", amount_units = 12 }
+                },
+                state_updates = {}
+            }
+        end
+        """,
+        {},
+    )
+    intent_id = result["payout_intents"][0]["intent_id"]
+    before_bytes = path.read_bytes()
+    original_open = os.open
+
+    def fail_journal_open(target, flags, mode=0o777):
+        if str(target) == str(path):
+            raise OSError("simulated_payout_journal_open_failure")
+        return original_open(target, flags, mode)
+
+    monkeypatch.setattr(matrix_module.os, "open", fail_journal_open)
+    with pytest.raises(OSError, match="simulated_payout_journal_open_failure"):
+        store.update_payout_status(
+            "contract-payout", intent_id, "approved", actor="reviewer-1"
+        )
+
+    assert path.read_bytes() == before_bytes
+    intent = store.payout_intents("contract-payout")[0]
+    assert intent["status"] == "pending_review"
+    assert "decision_by" not in intent
+    assert not store._poisoned
