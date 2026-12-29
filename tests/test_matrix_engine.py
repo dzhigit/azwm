@@ -710,3 +710,56 @@ def test_committed_response_cannot_mutate_internal_state_or_replay_record(tmp_pa
 
     assert store.snapshot("contract-1") == {"nested": {"items": [1]}}
     assert replayed["state"] == {"nested": {"items": [1]}}
+
+
+def test_event_payload_is_frozen_before_waiting_for_lua_execution(tmp_path, monkeypatch):
+    import threading
+    import azvm.app as app_module
+
+    entered_worker = threading.Event()
+    release_worker = threading.Event()
+    original_execute = app_module.execute_isolated
+
+    def blocked_execute(script, input_data):
+        entered_worker.set()
+        if not release_worker.wait(timeout=5):
+            raise TimeoutError("test_worker_gate_timeout")
+        return original_execute(script, input_data)
+
+    monkeypatch.setattr(app_module, "execute_isolated", blocked_execute)
+
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+    event = {"amount_units": 5}
+    script = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ZER",
+                  amount_units = input.event.amount_units }
+            },
+            state_updates = {}
+        }
+    end
+    """
+    results = []
+
+    worker = threading.Thread(
+        target=lambda: results.append(
+            engine.process_event("contract-1", "frozen-event", script, event)
+        )
+    )
+    worker.start()
+    assert entered_worker.wait(timeout=5)
+
+    event["amount_units"] = 99
+    release_worker.set()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert results[0]["state"]["balance:ZER:A"] == 5
+    replay = engine.replay_event(
+        "contract-1", "frozen-event", {"amount_units": 5}
+    )
+    assert replay == results[0]
