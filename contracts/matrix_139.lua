@@ -38,6 +38,10 @@ function execute(input)
     if type(referrer) ~= "string" or referrer == "" then
         return { accepted = false }
     end
+    -- This policy is defined for exactly one 150-unit Mint per event.
+    if not is_integer(event.amount_units) or event.amount_units ~= 150 then
+        return { accepted = false }
+    end
     if not is_integer(mint_number) or mint_number < 1 then
         return { accepted = false }
     end
