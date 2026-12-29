@@ -103,7 +103,7 @@ class ContractLifecycleRegistry:
 
     def _append(self, record: dict[str, Any]) -> None:
         encoded = (
-            json.dumps(record, separators=(",", ":"), sort_keys=True) + "\\n"
+            json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
         ).encode("utf-8")
         was_missing = not self.journal_path.exists()
         fd = os.open(
