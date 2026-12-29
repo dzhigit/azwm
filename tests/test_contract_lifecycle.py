@@ -160,3 +160,39 @@ def test_concurrent_duplicate_registration_is_serialized(tmp_path):
 
     recovered = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
     assert len(recovered.versions(contract_id="ALTYN:CONTRACT:MATRIX_139")) == 1
+
+
+def test_lifecycle_store_fails_closed_on_short_journal_write(tmp_path, monkeypatch):
+    import os
+
+    path = tmp_path / "contracts.jsonl"
+    registry = ContractLifecycleRegistry(path)
+    original_fdopen = os.fdopen
+
+    class ShortWriter:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def write(self, data):
+            return self.stream.write(data[:-1])
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+    monkeypatch.setattr(
+        os, "fdopen",
+        lambda *args, **kwargs: ShortWriter(original_fdopen(*args, **kwargs)),
+    )
+
+    with pytest.raises(OSError, match="contract_lifecycle_short_write"):
+        register(registry)
+
+    with pytest.raises(RuntimeError, match="restart_required"):
+        registry.versions(contract_id="ALTYN:CONTRACT:MATRIX_139")
