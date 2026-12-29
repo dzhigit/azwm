@@ -46,7 +46,9 @@ class ContractSourceStore:
         temporary_path = Path(temporary_name)
         try:
             with os.fdopen(fd, "wb") as stream:
-                stream.write(encoded)
+                written = stream.write(encoded)
+                if written != len(encoded):
+                    raise OSError("contract_source_short_write")
                 stream.flush()
                 os.fsync(stream.fileno())
 
