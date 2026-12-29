@@ -285,3 +285,44 @@ def test_matrix_contract_rejects_non_table_completed_registry():
     )
 
     assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_blank_or_oversized_addresses():
+    from azvm.app import execute_lua
+
+    invalid_events = [
+        {"participant": "   ", "referrer": "R"},
+        {"participant": "A", "referrer": "   "},
+        {"participant": "A" * 257, "referrer": "R"},
+        {"participant": "A", "referrer": "R" * 257},
+    ]
+    for event in invalid_events:
+        result = execute_lua(
+            CONTRACT,
+            {
+                "event": {"amount_units": 150, **event},
+                "state": {},
+            },
+        )
+        assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_blank_or_oversized_queue_addresses():
+    from azvm.app import execute_lua
+
+    invalid_addresses = ["   ", "A" * 257]
+    for address in invalid_addresses:
+        result = execute_lua(
+            CONTRACT,
+            {
+                "event": {
+                    "amount_units": 150,
+                    "participant": "B",
+                    "referrer": "R",
+                },
+                "state": {
+                    "matrix_queue": [{"address": address, "level": 1, "paid": 0}]
+                },
+            },
+        )
+        assert result == {"accepted": False}
