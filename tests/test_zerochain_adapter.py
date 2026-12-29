@@ -156,3 +156,57 @@ def test_rejects_incomplete_index_and_invalid_txid():
 def test_adapter_requires_explicit_finality_policy():
     with pytest.raises(TypeError):
         ZeroChainInsightAdapter(network="mainnet")
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("blockhash", "z" * 64, "zerochain_block_hash_invalid"),
+        ("blockhash", 123, "zerochain_block_hash_invalid"),
+    ],
+)
+def test_rejects_malformed_transaction_block_hash(field, value, error):
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"][field] = value
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match=error):
+        adapter.verify_incoming_output(
+            tx_id=TXID, output_index=0, expected_address=ADDRESS
+        )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "field", "value"),
+    [
+        (f"block/{BLOCK_HASH}", "hash", None),
+        ("block-index/500000", "blockHash", 123),
+    ],
+)
+def test_rejects_malformed_canonical_block_hash(endpoint, field, value):
+    responses = fixture_responses()
+    responses[endpoint][field] = value
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_block_hash_invalid"):
+        adapter.verify_incoming_output(
+            tx_id=TXID, output_index=0, expected_address=ADDRESS
+        )
+
+
+def test_rejects_boolean_output_index_metadata():
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["vout"] = [
+        {
+            "value": "0.00001500",
+            "n": False,
+            "scriptPubKey": {"addresses": [ADDRESS]},
+        }
+    ]
+    adapter, _ = make_adapter(responses)
+
+    with pytest.raises(ZeroChainVerificationError, match="zerochain_output_not_found"):
+        adapter.verify_incoming_output(
+            tx_id=TXID, output_index=0, expected_address=ADDRESS
+        )
