@@ -137,7 +137,11 @@ def _validate_allocation_budget(
     allocations: list[dict[str, Any]],
     budget: Any,
 ) -> dict[str, int]:
-    if not isinstance(budget, dict) or not budget or len(budget) > 64:
+    if (
+        not isinstance(budget, dict)
+        or not budget
+        or len(budget) > MAX_ALLOCATION_BUDGET_ASSETS
+    ):
         raise MatrixValidationError("matrix_allocation_budget_invalid")
 
     clean_budget: dict[str, int] = {}
