@@ -266,3 +266,31 @@ def test_rejects_inconsistent_confirmation_depth(endpoint, field, value, error):
         adapter.verify_incoming_output(
             tx_id=TXID, output_index=0, expected_address=ADDRESS
         )
+
+
+def test_insight_adapter_rejects_oversized_http_response(monkeypatch):
+    import azvm.chain as chain_module
+
+    class OversizedResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return b"x" * limit
+
+    monkeypatch.setattr(
+        chain_module,
+        "urlopen",
+        lambda request, timeout: OversizedResponse(),
+    )
+
+    with pytest.raises(
+        ZeroChainVerificationError, match="zerochain_response_too_large"
+    ):
+        chain_module._default_get_json(
+            "https://insight.zerocurrency.io/insight-api-zero/tx/" + TXID,
+            1.0,
+        )
