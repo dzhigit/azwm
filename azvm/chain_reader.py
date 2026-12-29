@@ -1,0 +1,63 @@
+"""Read-only ZeroChain JSON-RPC adapter for verbose block retrieval.
+
+The transport is injected by the caller so credentials, endpoint selection,
+timeouts, and HTTP policy stay outside this module. This adapter never writes
+state and never submits transactions.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from .chain_scan import (
+    ScannedBlock,
+    ZeroChainBlockParseError,
+    parse_verbose_block,
+)
+
+
+RpcCall = Callable[[str, list[Any]], Any]
+
+
+class ZeroChainBlockReadError(RuntimeError):
+    """Raised when a requested block cannot be safely read."""
+
+
+class ZeroChainBlockReader:
+    """Fetch and parse one verbose block through an injected RPC callable.
+
+    The callable contract is rpc_call(method, params) -> decoded JSON result.
+    It should implement authenticated transport, bounded timeouts, and
+    response/error handling. No endpoint or credentials are stored here.
+    """
+
+    def __init__(self, rpc_call: RpcCall):
+        if not callable(rpc_call):
+            raise TypeError("zerochain_rpc_callable_required")
+        self._rpc_call = rpc_call
+
+    def get_block(
+        self,
+        height: int,
+        *,
+        expected_hash: str | None = None,
+    ) -> ScannedBlock:
+        if type(height) is not int or height < 0:
+            raise ValueError("zerochain_requested_height_invalid")
+
+        # ZeroChain's getblock supports a height/hash identifier and verbosity 2.
+        payload = self._rpc_call("getblock", [height, 2])
+        try:
+            block = parse_verbose_block(payload)
+        except ZeroChainBlockParseError as exc:
+            raise ZeroChainBlockReadError(str(exc)) from exc
+
+        if block.height != height:
+            raise ZeroChainBlockReadError("zerochain_block_height_mismatch")
+
+        if expected_hash is not None:
+            normalized = expected_hash.lower()
+            if block.block_hash != normalized:
+                raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
+
+        return block
