@@ -4,6 +4,7 @@ import math
 import multiprocessing
 import queue
 import threading
+import time
 import hmac
 import os
 from typing import Any
@@ -188,25 +189,34 @@ def _lua_worker(script, input_data, output):
 
 
 def execute_isolated(script, input_data):
-    # A separate Linux process enforces a hard wall-time limit for each execution.
+    # Read the worker result while it is running. Joining first can deadlock
+    # when multiprocessing.Queue's feeder pipe fills with a large result.
     context = multiprocessing.get_context("spawn")
     output = context.Queue(maxsize=1)
     process = context.Process(target=_lua_worker, args=(script, input_data, output))
     process.start()
-    process.join(EXECUTION_TIMEOUT_SECONDS)
-
-    if process.is_alive():
-        process.terminate()
-        process.join()
-        output.close()
-        raise TimeoutError("execution_timeout")
+    deadline = time.monotonic() + EXECUTION_TIMEOUT_SECONDS
 
     try:
-        result = output.get(timeout=0.25)
-    except queue.Empty:
-        raise RuntimeError("runtime_process_failed")
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            result = output.get(timeout=remaining)
+        except queue.Empty as exc:
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                raise TimeoutError("execution_timeout") from exc
+            process.join()
+            raise RuntimeError("runtime_process_failed") from exc
+
+        process.join(max(0.0, deadline - time.monotonic()))
+        if process.is_alive():
+            process.terminate()
+            process.join()
+            raise TimeoutError("execution_timeout")
     finally:
         output.close()
+        output.join_thread()
 
     if not result["ok"]:
         raise ValueError(result["error"])
