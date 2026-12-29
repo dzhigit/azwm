@@ -14,6 +14,12 @@ from lupa import LuaMemoryError, LuaRuntime
 
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
 from .contract_source_store import ContractSourceError, ContractSourceStore
+from .matrix import (
+    FileStateStore,
+    MatrixEngine,
+    MatrixValidationError,
+    MAX_ALLOCATION_BUDGET_ASSETS,
+)
 
 logger = logging.getLogger("azvm")
 
@@ -49,7 +55,7 @@ class ContractSourceUploadRequest(BaseModel):
 class ContractEventRequest(BaseModel):
     event_id: str = Field(min_length=1, max_length=256)
     event: dict[str, Any] = Field(default_factory=dict)
-    allocation_budget: dict[str, StrictInt] | None = Field(default=None, max_length=64)
+    allocation_budget: dict[str, StrictInt] | None = Field(default=None, max_length=MAX_ALLOCATION_BUDGET_ASSETS)
 
 
 class ExecuteRequest(BaseModel):
@@ -281,8 +287,6 @@ _source_path = os.environ.get("AZVM_CONTRACT_SOURCES_PATH", "/tmp/azvm-contract-
 _state_path = os.environ.get("AZVM_MATRIX_STATE_PATH", "/tmp/azvm-matrix-state.jsonl")
 contract_registry = ContractLifecycleRegistry(_registry_path)
 contract_sources = ContractSourceStore(_source_path)
-
-from .matrix import FileStateStore, MatrixEngine, MatrixValidationError
 from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 matrix_engine = MatrixEngine(FileStateStore(_state_path))
