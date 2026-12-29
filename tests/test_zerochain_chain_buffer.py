@@ -2,6 +2,7 @@ import pytest
 
 from azvm.chain_buffer import ChainBufferError, InMemoryTransactionBuffer
 from azvm.chain_scan import ScannedBlock, ScannedTransaction, ScannedInput, ScannedOutput
+from azvm.chain_reader import ZeroChainBlockReader
 
 
 def scanned_block(height, block_hash, previous_hash):
@@ -139,3 +140,42 @@ def test_buffer_rejects_invalid_reset_checkpoint(height, block_hash):
     buffer = InMemoryTransactionBuffer()
     with pytest.raises(ValueError, match="zerochain_buffer_checkpoint_invalid"):
         buffer.reset_to_checkpoint(height=height, block_hash=block_hash)
+
+
+
+def test_verbose_block_reader_feeds_bounded_transaction_buffer_in_chain_order():
+    def payload(height, block_hash, previous_hash, tx_number):
+        return {
+            "hash": block_hash * 64,
+            "height": height,
+            "confirmations": 2,
+            "previousblockhash": previous_hash,
+            "tx": [{
+                "txid": f"{tx_number:064x}",
+                "vin": [{"coinbase": "abcd"}],
+                "vout": [{
+                    "n": 0,
+                    "valueZat": 1,
+                    "scriptPubKey": {"hex": "6a01ab", "addresses": []},
+                }],
+            }],
+        }
+
+    blocks_by_height = {
+        50: payload(50, "a", "0" * 64, 500),
+        51: payload(51, "b", "a" * 64, 510),
+    }
+    reader = ZeroChainBlockReader(
+        lambda method, params: blocks_by_height[params[0]]
+    )
+    scanned = reader.get_blocks(
+        50, 51, min_confirmations=1, expected_previous_hash="0" * 64
+    )
+    buffer = InMemoryTransactionBuffer(max_transactions=2)
+
+    assert buffer.append_blocks(scanned) == 2
+    items = buffer.pop_batch(max_items=2)
+    assert [(item.block_height, item.transaction.txid) for item in items] == [
+        (50, f"{500:064x}"),
+        (51, f"{510:064x}"),
+    ]
