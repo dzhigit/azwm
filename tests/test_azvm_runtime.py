@@ -271,6 +271,21 @@ def test_raw_execute_is_disabled_without_explicit_development_flag(monkeypatch):
     assert response.status_code == 404
     assert response.json()["detail"] == "raw_execute_disabled"
 
+def test_contract_event_request_accepts_allocation_budget_at_asset_limit():
+    from azvm.matrix import MAX_ALLOCATION_BUDGET_ASSETS
+
+    budget = {
+        f"ASSET-{index}": 1
+        for index in range(MAX_ALLOCATION_BUDGET_ASSETS)
+    }
+    request = ContractEventRequest.model_validate({
+        "event_id": "event-budget-limit",
+        "event": {},
+        "allocation_budget": budget,
+    })
+    assert request.allocation_budget == budget
+
+
 def test_contract_event_request_rejects_too_many_allocation_budget_assets():
     import pytest
     from pydantic import ValidationError
