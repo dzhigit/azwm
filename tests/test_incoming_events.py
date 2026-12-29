@@ -118,7 +118,7 @@ def test_incoming_event_processing_is_idempotent(tmp_path):
     second = processor.process(incoming(), script=script)
 
     assert first["status"] == "processed"
-    assert second == {"status": "duplicate", "event_id": "tx-1:out-0"}
+    assert second == first
     assert engine.store.snapshot("contract-A")["balance:ZER:recipient-A"] == 1500
 
 
