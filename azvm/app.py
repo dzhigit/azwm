@@ -137,7 +137,7 @@ def execute_lua(script: str, input_data: dict[str, Any]):
     )
     runtime.globals().input = python_to_lua(input_data, runtime)
     runtime.globals().input_json = json.dumps(
-        input_data, separators=(",", ":"), ensure_ascii=False
+        input_data, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     )
 
     runtime.execute(
@@ -245,7 +245,7 @@ def execute(request: ExecuteRequest):
     if len(request.script.encode("utf-8")) > MAX_SCRIPT_BYTES:
         raise HTTPException(status_code=413, detail="script_too_large")
 
-    input_size = len(json.dumps(request.input, ensure_ascii=False).encode("utf-8"))
+    input_size = _json_size_bytes(request.input)
     if input_size > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="input_too_large")
 
@@ -289,6 +289,15 @@ matrix_engine = MatrixEngine(FileStateStore(_state_path))
 contract_executor = ActiveContractExecutor(matrix_engine, contract_registry, contract_sources)
 
 
+def _json_size_bytes(value: Any) -> int:
+    try:
+        return len(
+            json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="invalid_json_number") from exc
+
+
 def require_admin(authorization: str | None) -> None:
     expected = os.environ.get("AZVM_ADMIN_TOKEN")
     if not expected:
@@ -328,7 +337,7 @@ def process_active_contract_event(
     authorization: str | None = Header(default=None),
 ):
     require_admin(authorization)
-    input_size = len(json.dumps(request.event, ensure_ascii=False).encode("utf-8"))
+    input_size = _json_size_bytes(request.event)
     if input_size > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="input_too_large")
     try:
