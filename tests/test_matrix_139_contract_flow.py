@@ -1,4 +1,4 @@
-"""End-to-end execution of the real 1-3-9 Lua contract through AZVM."""
+""""End-to-end execution of the real 1-3-9 Lua contract through AZVM."""
 
 from pathlib import Path
 
@@ -10,6 +10,13 @@ from azvm.matrix import FileStateStore, MatrixEngine
 
 CONTRACT_ID = "ALTYN:CONTRACT:MATRIX_139"
 CONTRACT_PATH = Path(__file__).parents[1] / "contracts" / "matrix_139.lua"
+
+
+def _is_completed(state, address):
+    completed = state["completed_addresses"]
+    if isinstance(completed, dict):
+        return completed.get(address, False)
+    return address in completed
 
 
 def test_real_matrix_contract_completes_one_participant_cycle_through_azvm(tmp_path):
@@ -26,29 +33,18 @@ def test_real_matrix_contract_completes_one_participant_cycle_through_azvm(tmp_p
         source_sha=stored["source_sha"],
         artifact_sha="b" * 64,
     )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING"
-    )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED"
-    )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE"
-    )
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE")
 
     participant = "TEST-PARTICIPANT"
     referrer = "TEST-REFERRER"
     participant_payouts = []
 
-    # Mint 1 enrolls the participant after the existing queue is processed.
     first = executor.process_event(
         CONTRACT_ID,
         "mint-001",
-        {
-            "amount_units": 150,
-            "participant": participant,
-            "referrer": referrer,
-        },
+        {"amount_units": 150, "participant": participant, "referrer": referrer},
         allocation_budget={"ZER": 150},
     )
     assert first["status"] == "processed"
@@ -57,16 +53,11 @@ def test_real_matrix_contract_completes_one_participant_cycle_through_azvm(tmp_p
         {"address": participant, "level": 1, "paid": 0}
     ]
 
-    # The following 40 Mints must pay the participant exactly once each.
     for mint_number in range(2, 42):
         result = executor.process_event(
             CONTRACT_ID,
             f"mint-{mint_number:03d}",
-            {
-                "amount_units": 150,
-                "participant": participant,
-                "referrer": referrer,
-            },
+            {"amount_units": 150, "participant": participant, "referrer": referrer},
             allocation_budget={"ZER": 150},
         )
         assert result["status"] == "processed"
@@ -93,32 +84,16 @@ def test_real_matrix_contract_completes_one_participant_cycle_through_azvm(tmp_p
         == final_state["total_minted"]
     )
 
-    # A later Mint from the same address must not enroll it a second time.
     after_completion = executor.process_event(
         CONTRACT_ID,
         "mint-042",
-        {
-            "amount_units": 150,
-            "participant": participant,
-            "referrer": referrer,
-        },
+        {"amount_units": 150, "participant": participant, "referrer": referrer},
         allocation_budget={"ZER": 150},
     )
     assert after_completion["state"]["matrix_queue"] == []
-    assert after_completion["state"]["completed_addresses"] == {
-        participant: True
-    }
-    assert all(
-        item["recipient"] != participant
-        for item in after_completion["payout_intents"]
-    )
-
-    # These are review-only intents, not signed or broadcast transfers.
-    assert all(
-        item["status"] == "pending_review"
-        for item in after_completion["payout_intents"]
-    )
-
+    assert after_completion["state"]["completed_addresses"] == {participant: True}
+    assert all(item["recipient"] != participant for item in after_completion["payout_intents"])
+    assert all(item["status"] == "pending_review" for item in after_completion["payout_intents"])
 
 
 def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path):
@@ -135,32 +110,17 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
         source_sha=stored["source_sha"],
         artifact_sha="c" * 64,
     )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING"
-    )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED"
-    )
-    lifecycle.transition(
-        contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE"
-    )
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE")
 
     participants = [f"FIFO-PARTICIPANT-{index}" for index in range(1, 6)]
     payouts = {address: [] for address in participants}
     previous_state = {"matrix_queue": []}
-    completed_at = {}
 
-    # Enroll five participants in order. Later events name the first
-    # participant again, exercising the permanent no-reentry rule.
     for mint_number in range(1, 301):
-        participant = (
-            participants[mint_number - 1]
-            if mint_number <= len(participants)
-            else participants[0]
-        )
-        queue_before = [
-            member["address"] for member in previous_state["matrix_queue"]
-        ]
+        participant = participants[mint_number - 1] if mint_number <= len(participants) else participants[0]
+        queue_before = [member["address"] for member in previous_state["matrix_queue"]]
         result = executor.process_event(
             CONTRACT_ID,
             f"fifo-mint-{mint_number:03d}",
@@ -175,9 +135,6 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
 
         processed = result["state"]["last_mint"]["processed"]
         processed_addresses = [item["address"] for item in processed]
-        # The contract may stop before four positions when the next
-        # payment would exceed the 135-unit budget, but may never skip
-        # an earlier queue position to pay a later one.
         assert processed_addresses == queue_before[: len(processed_addresses)]
         assert len(processed_addresses) <= 4
 
@@ -186,18 +143,11 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
                 payouts[intent["recipient"]].append(intent["amount_units"])
 
         state = result["state"]
-        for address in participants:
-            if state["completed_addresses"].get(address):
-                completed_at.setdefault(address, mint_number)
-
         previous_state = state
-        if all(state["completed_addresses"].get(address) for address in participants):
+        if all(_is_completed(state, address) for address in participants):
             break
 
-    assert all(
-        previous_state["completed_addresses"].get(address)
-        for address in participants
-    )
+    assert all(_is_completed(previous_state, address) for address in participants)
     assert previous_state["matrix_queue"] == []
 
     expected_cycle = [5] + [10] * 3 + [15] * 9 + [35] * 27
@@ -206,8 +156,6 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
         assert len(payouts[address]) == 40
         assert sum(payouts[address]) == 1115
 
-    # The first participant is already retired. Naming it again must not
-    # re-enroll it or create another payout.
     final = executor.process_event(
         CONTRACT_ID,
         "fifo-after-retirement",
@@ -219,8 +167,5 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
         allocation_budget={"ZER": 150},
     )
     assert final["state"]["matrix_queue"] == []
-    assert all(
-        item["recipient"] != participants[0]
-        for item in final["payout_intents"]
-    )
-    assert all(final["state"]["completed_addresses"].get(address) for address in participants)
+    assert all(item["recipient"] != participants[0] for item in final["payout_intents"])
+    assert all(_is_completed(final["state"], address) for address in participants)
