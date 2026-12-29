@@ -36,6 +36,12 @@ function execute(input)
     end
 
     local queue = copy_queue(state.matrix_queue or {})
+    local completed_addresses = {}
+    for address, completed in pairs(state.completed_addresses or {}) do
+        if completed == true then
+            completed_addresses[address] = true
+        end
+    end
 
     -- Fail closed if persisted state already contains an empty or duplicate address.
     local seen_addresses = {}
@@ -78,6 +84,10 @@ function execute(input)
             end
             member.level = level
             member.paid = paid
+            if level == 4 and paid >= LEVELS[4].required then
+                completed_addresses[member.address] = true
+                member.completed = true
+            end
             table.insert(processed, {
                 address = member.address,
                 level_paid = paid_level,
@@ -92,8 +102,19 @@ function execute(input)
         return { accepted = false }
     end
 
-    -- An existing address remains in its current queue position; never append it twice.
-    if not seen_addresses[participant] then
+    -- Fully paid participants are permanently retired from the matrix.
+    -- Keep a compact tombstone so later Mints cannot silently re-enroll them.
+    local active_queue = {}
+    for _, member in ipairs(queue) do
+        if not member.completed then
+            table.insert(active_queue, member)
+        end
+    end
+    queue = active_queue
+
+    -- An existing address remains in its current position. A completed address
+    -- can never re-enter the queue, even if it appears as a later participant.
+    if not seen_addresses[participant] and not completed_addresses[participant] then
         table.insert(queue, { address = participant, level = 1, paid = 0 })
     end
 
@@ -109,6 +130,7 @@ function execute(input)
         state_updates = {
             mint_number = mint_number,
             matrix_queue = queue,
+            completed_addresses = completed_addresses,
             system_retained = cumulative_system,
             total_minted = cumulative_minted,
             total_referrer = cumulative_referrer,
