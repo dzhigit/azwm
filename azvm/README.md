@@ -84,6 +84,12 @@ internal HTTP ingestion route wiring them together, and no address-registration
 API or live chain watcher. Real incoming-payment processing is not yet
 operational.
 
+Contract source upload, registration and status transitions are currently
+admin-driven. There is no GitHub Actions webhook/runner integration or
+automated static-verification pipeline yet. In particular, `APPROVED` is a
+lifecycle state set through the admin API; it is not evidence that an
+independent verifier or security audit has accepted the code.
+
 The legacy `POST /execute` endpoint is disabled by default and returns
 `404 raw_execute_disabled`. It can be enabled only for isolated development
 and runtime tests by explicitly setting `AZVM_ENABLE_RAW_EXECUTE=true`. It is
