@@ -10,7 +10,7 @@ import os
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from lupa import LuaMemoryError, LuaRuntime
 
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
@@ -50,7 +50,7 @@ class ContractSourceUploadRequest(BaseModel):
 class ContractEventRequest(BaseModel):
     event_id: str = Field(min_length=1, max_length=256)
     event: dict[str, Any] = Field(default_factory=dict)
-    allocation_budget: dict[str, int] | None = None
+    allocation_budget: dict[str, StrictInt] | None = None
 
 
 class ExecuteRequest(BaseModel):
