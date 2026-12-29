@@ -92,7 +92,7 @@ def test_one_participant_receives_exactly_40_grid_payouts(tmp_path):
     engine = MatrixEngine(FileStateStore(journal))
 
     participant_payouts = []
-    for mint_number in range(1, 42):
+    for mint_number in range(1, 43):
         result = run_mint(engine, mint_number, "A")
         assert result["status"] == "processed"
         assert allocation_total(result) <= 150
@@ -108,6 +108,7 @@ def test_one_participant_receives_exactly_40_grid_payouts(tmp_path):
     assert sum(participant_payouts) == 1115
 
     state = engine.store.snapshot("matrix-139-test")
-    assert state["matrix_queue"] == [
-        {"address": "A", "level": 4, "paid": 27}
-    ]
+    assert state["matrix_queue"] == []
+    assert state["completed_addresses"] == {"A": True}
+    assert len(participant_payouts) == 40
+    assert participant_payouts[-1] == 35
