@@ -68,10 +68,21 @@ The lifecycle-gated event endpoint is
 `POST /contracts/{contract_id}/events`. It requires the AZVM admin bearer
 token in this prototype and accepts an event ID, event object, and optional
 allocation budget. It resolves the single `ACTIVE` version, loads source by
-its registered SHA-256, verifies the bytes again, rechecks the active version,
-and only then invokes the MatrixEngine. Missing, paused, revoked, or corrupted
-source fails closed. The endpoint creates journaled state and review-only
-payout intents; it does not sign or transfer funds.
+its registered SHA-256, verifies the bytes again, and invokes the MatrixEngine.
+A per-contract guard serializes this execution against PAUSE/REVOKE transitions.
+Missing, paused, revoked, or corrupted source fails closed. The endpoint creates
+journaled state and review-only payout intents; it does not sign or transfer
+funds.
+
+**Important: this endpoint is manual/admin event injection, not a blockchain
+payment webhook.** It trusts the authenticated administrator's event payload
+and does not call the ZeroChain adapter. Do not treat a successful call as
+proof that a Mint or deposit exists on-chain. The read-only
+`ZeroChainInsightAdapter` and internal `IncomingEventProcessor` provide
+building blocks for verified events, but there is currently no public or
+internal HTTP ingestion route wiring them together, and no address-registration
+API or live chain watcher. Real incoming-payment processing is not yet
+operational.
 
 The legacy `POST /execute` endpoint is disabled by default and returns
 `404 raw_execute_disabled`. It can be enabled only for isolated development
