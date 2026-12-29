@@ -9,7 +9,11 @@ Prototype only. This service executes isolated Lua snippets and returns JSON res
 ## API
 
 - `GET /health` — service health.
-- `POST /execute` — execute one Lua script with JSON input.
+- `POST /execute` — disabled by default; available only for isolated
+  development when `AZVM_ENABLE_RAW_EXECUTE=true`.
+- Authenticated contract lifecycle and event-injection endpoints are documented
+  in [azvm/README.md](azvm/README.md). Event injection is admin-only and is not
+  a ZeroChain payment webhook.
 
 Example request:
 
