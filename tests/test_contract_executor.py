@@ -98,3 +98,43 @@ def test_source_store_is_immutable_and_idempotent(tmp_path):
     assert sources.get(first["source_sha"]) == SOURCE
     with pytest.raises(ContractSourceError, match="contract_source_not_found"):
         sources.get("c" * 64)
+
+
+
+def test_contract_state_persists_across_events_and_runtime_restart(tmp_path):
+    executor, registry, sources, store = build_executor(tmp_path)
+    stateful_source = """
+    function execute(input)
+        local previous = input.state.counter or 0
+        local next_value = previous + 1
+        return {
+            accepted = true,
+            allocations = {},
+            state_updates = {
+                counter = next_value,
+                last_event = input.event_id
+            }
+        }
+    end
+    """
+    stored = sources.put(stateful_source)
+    activate(registry, stored["source_sha"])
+
+    first = executor.process_event(CONTRACT_ID, "state-event-1", {})
+    second = executor.process_event(CONTRACT_ID, "state-event-2", {})
+
+    assert first["state"]["counter"] == 1
+    assert second["state"]["counter"] == 2
+    assert second["state"]["last_event"] == "state-event-2"
+
+    # A new store/engine instance must recover the same contract state.
+    recovered_store = FileStateStore(tmp_path / "matrix.jsonl")
+    recovered_executor = ActiveContractExecutor(
+        MatrixEngine(recovered_store), registry, sources
+    )
+    third = recovered_executor.process_event(CONTRACT_ID, "state-event-3", {})
+
+    assert third["state"]["counter"] == 3
+    assert third["state"]["last_event"] == "state-event-3"
+    assert recovered_store.snapshot(CONTRACT_ID)["counter"] == 3
+    assert store.snapshot(CONTRACT_ID)["counter"] == 2
