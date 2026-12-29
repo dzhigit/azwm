@@ -160,4 +160,20 @@ class ZeroChainBlockReader:
             blocks.append(block)
             previous = block
 
+        # Re-check every height after the complete range has been read.
+        # This catches a reorg that happened while the batch was being fetched;
+        # parent-link continuity alone cannot prove the range is still canonical.
+        for block in blocks:
+            canonical_hash = self._rpc_call("getblockhash", [block.height])
+            if (
+                not isinstance(canonical_hash, str)
+                or len(canonical_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+            ):
+                raise ZeroChainBlockReadError(
+                    "zerochain_canonical_block_hash_invalid"
+                )
+            if canonical_hash.lower() != block.block_hash:
+                raise ZeroChainBlockReadError("zerochain_block_not_canonical")
+
         return tuple(blocks)
