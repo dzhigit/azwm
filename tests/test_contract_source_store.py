@@ -1,0 +1,31 @@
+import os
+
+import pytest
+
+from azvm import contract_source_store as source_module
+from azvm.contract_source_store import ContractSourceStore
+
+
+def test_source_store_preserves_complete_file_after_uncertain_fsync(tmp_path, monkeypatch):
+    store = ContractSourceStore(tmp_path / "sources")
+    source = "function execute(input) return input end"
+    original_fsync = os.fsync
+    calls = 0
+
+    def fsync_then_fail(fd):
+        nonlocal calls
+        original_fsync(fd)
+        calls += 1
+        if calls == 1:
+            raise OSError("simulated fsync error after durable write")
+
+    monkeypatch.setattr(source_module.os, "fsync", fsync_then_fail)
+    with pytest.raises(OSError, match="simulated fsync error"):
+        store.put(source)
+
+    digest = store.digest(source)
+    assert (store.root / f"{digest}.lua").read_text(encoding="utf-8") == source
+
+    monkeypatch.setattr(source_module.os, "fsync", original_fsync)
+    assert store.put(source) == {"source_sha": digest, "status": "duplicate"}
+    assert store.get(digest) == source
