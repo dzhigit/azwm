@@ -153,3 +153,30 @@ def test_reader_rejects_invalid_range_or_confirmation_policy(
     reader = ZeroChainBlockReader(lambda method, params: block_payload())
     with pytest.raises(ValueError):
         reader.get_blocks(start, end, min_confirmations=confirmations)
+
+
+
+def test_reader_anchors_first_block_to_expected_previous_hash():
+    payload = block_payload(height=100, block_hash="aa" * 32)
+    payload["previousblockhash"] = "bb" * 32
+    reader = ZeroChainBlockReader(lambda method, params: payload)
+
+    blocks = reader.get_blocks(100, 100, expected_previous_hash="bb" * 32)
+    assert blocks[0].height == 100
+
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_block_range_disconnected"
+    ):
+        reader.get_blocks(100, 100, expected_previous_hash="cc" * 32)
+
+
+def test_reader_rejects_batch_larger_than_configured_bound():
+    reader = ZeroChainBlockReader(lambda method, params: block_payload(), max_blocks=2)
+    with pytest.raises(ValueError, match="zerochain_block_batch_too_large"):
+        reader.get_blocks(100, 102)
+
+
+@pytest.mark.parametrize("max_blocks", [0, -1, True, 1.0])
+def test_reader_rejects_invalid_batch_limit(max_blocks):
+    with pytest.raises(ValueError, match="zerochain_block_batch_limit_invalid"):
+        ZeroChainBlockReader(lambda method, params: block_payload(), max_blocks=max_blocks)
