@@ -178,7 +178,7 @@ def test_matrix_contract_rejects_completed_address_left_in_queue():
     result = execute_lua(
         CONTRACT,
         {
-            "event": {"participant": "B", "referrer": "R"},
+            "event": {"amount_units": 150, "participant": "B", "referrer": "R"},
             "state": {
                 "matrix_queue": [{"address": "A", "level": 4, "paid": 3}],
                 "completed_addresses": {"A": True},
@@ -207,7 +207,7 @@ def test_matrix_contract_rejects_invalid_queue_progress():
         result = execute_lua(
             CONTRACT,
             {
-                "event": {"participant": "B", "referrer": "R"},
+                "event": {"amount_units": 150, "participant": "B", "referrer": "R"},
                 "state": {"matrix_queue": [member]},
             },
         )
@@ -220,7 +220,7 @@ def test_matrix_contract_rejects_invalid_completed_address_tombstone():
     result = execute_lua(
         CONTRACT,
         {
-            "event": {"participant": "B", "referrer": "R"},
+            "event": {"amount_units": 150, "participant": "B", "referrer": "R"},
             "state": {"completed_addresses": {"A": False}},
         },
     )
