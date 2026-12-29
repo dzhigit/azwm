@@ -114,6 +114,30 @@ class InMemoryTransactionBuffer:
         count = min(max_items, len(self._items))
         return tuple(self._items.popleft() for _ in range(count))
 
+    def reset_to_checkpoint(
+        self, *, height: int | None, block_hash: str | None
+    ) -> None:
+        """Discard pending work and resume from a caller-verified canonical tip.
+
+        The checkpoint must come from a fresh trusted chain read. It is kept
+        only in RAM and is never written as historical AZVM state.
+        """
+        if height is None and block_hash is None:
+            self._items.clear()
+            self._last_block_height = None
+            self._last_block_hash = None
+            return
+        if (
+            type(height) is not int
+            or height < 0
+            or not isinstance(block_hash, str)
+            or not _HASH.fullmatch(block_hash)
+        ):
+            raise ValueError("zerochain_buffer_checkpoint_invalid")
+        self._items.clear()
+        self._last_block_height = height
+        self._last_block_hash = block_hash
+
     def clear(self) -> None:
-        """Discard pending RAM work; does not change any blockchain state."""
+        """Discard pending RAM work while retaining the accepted volatile tip."""
         self._items.clear()
