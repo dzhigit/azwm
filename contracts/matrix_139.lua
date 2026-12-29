@@ -59,10 +59,12 @@ function execute(input)
     local referrer = event.referrer
     local mint_number = (state.mint_number or 0) + 1
 
-    if type(participant) ~= "string" or participant == "" then
+    if type(participant) ~= "string" or participant:match("%S") == nil
+        or #participant > 256 then
         return { accepted = false }
     end
-    if type(referrer) ~= "string" or referrer == "" then
+    if type(referrer) ~= "string" or referrer:match("%S") == nil
+        or #referrer > 256 then
         return { accepted = false }
     end
     -- This policy is defined for exactly one 150-unit Mint per event.
@@ -83,7 +85,8 @@ function execute(input)
     end
     local completed_addresses = {}
     for address, completed in pairs(completed_source) do
-        if type(address) ~= "string" or address == "" or completed ~= true then
+        if type(address) ~= "string" or address:match("%S") == nil
+            or #address > 256 or completed ~= true then
             return { accepted = false }
         end
         completed_addresses[address] = true
@@ -93,7 +96,8 @@ function execute(input)
     -- progress or a completed address still in the queue must never be paid.
     local seen_addresses = {}
     for _, member in ipairs(queue) do
-        if type(member.address) ~= "string" or member.address == "" then
+        if type(member.address) ~= "string" or member.address:match("%S") == nil
+            or #member.address > 256 then
             return { accepted = false }
         end
         if seen_addresses[member.address] or completed_addresses[member.address] then
