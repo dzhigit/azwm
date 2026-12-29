@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .durable_fs import ensure_directory_durable
@@ -63,9 +64,20 @@ class ContractLifecycleRegistry:
         self.journal_path = Path(journal_path)
         ensure_directory_durable(self.journal_path.parent)
         self._lock = threading.RLock()
+        self._contract_locks_guard = threading.Lock()
+        self._contract_locks: dict[str, threading.RLock] = {}
         self._versions: dict[tuple[str, str], dict[str, Any]] = {}
         self._poisoned = False
         self._recover()
+
+    @contextmanager
+    def contract_guard(self, contract_id: str):
+        """Serialize lifecycle transitions against execution for one contract."""
+        contract_id = _identifier(contract_id, "contract_id_invalid")
+        with self._contract_locks_guard:
+            lock = self._contract_locks.setdefault(contract_id, threading.RLock())
+        with lock:
+            yield
 
     @staticmethod
     def _key(contract_id: str, version: str) -> tuple[str, str]:
@@ -211,7 +223,7 @@ class ContractLifecycleRegistry:
         ):
             raise ContractLifecycleError("contract_reason_invalid")
         key = self._key(contract_id, version)
-        with self._lock:
+        with self.contract_guard(contract_id), self._lock:
             self._ensure_healthy()
             current = self._versions.get(key)
             if current is None:
