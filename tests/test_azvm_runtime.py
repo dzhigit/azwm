@@ -5,7 +5,7 @@ os.environ["AZVM_ENABLE_RAW_EXECUTE"] = "true"
 
 from fastapi.testclient import TestClient
 
-from azvm.app import app
+from azvm.app import ContractEventRequest, app
 
 client = TestClient(app)
 
@@ -270,3 +270,16 @@ def test_raw_execute_is_disabled_without_explicit_development_flag(monkeypatch):
     )
     assert response.status_code == 404
     assert response.json()["detail"] == "raw_execute_disabled"
+
+def test_contract_event_request_rejects_too_many_allocation_budget_assets():
+    import pytest
+    from pydantic import ValidationError
+
+    budget = {f"ASSET-{index}": 1 for index in range(65)}
+    with pytest.raises(ValidationError):
+        ContractEventRequest.model_validate({
+            "event_id": "event-budget-limit",
+            "event": {},
+            "allocation_budget": budget,
+        })
+
