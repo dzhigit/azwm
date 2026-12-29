@@ -338,6 +338,9 @@ def test_real_matrix_contract_respects_135_budget_and_stops_at_fifo_boundary(tmp
     assert state["total_matrix_paid"] == 105
     assert state["system_retained"] == 30
     assert state["matrix_queue"] == [
+        {"address": existing[0], "level": 4, "paid": 1},
+        {"address": existing[1], "level": 4, "paid": 1},
+        {"address": existing[2], "level": 4, "paid": 1},
         {"address": existing[3], "level": 4, "paid": 0},
         {"address": "NEW-L4-BOUNDARY-PARTICIPANT", "level": 1, "paid": 0},
     ]
