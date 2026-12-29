@@ -4,11 +4,15 @@ import math
 import multiprocessing
 import queue
 import threading
+import hmac
+import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from lupa import LuaMemoryError, LuaRuntime
+
+from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
 
 logger = logging.getLogger("azvm")
 
@@ -23,6 +27,18 @@ MAX_RESULT_DEPTH = 16
 MAX_RESULT_ITEMS = 2_000
 MAX_CONCURRENT_EXECUTIONS = 2
 _execution_slots = threading.BoundedSemaphore(MAX_CONCURRENT_EXECUTIONS)
+
+
+class ContractRegistrationRequest(BaseModel):
+    contract_id: str = Field(min_length=1, max_length=128)
+    version: str = Field(min_length=1, max_length=128)
+    source_sha: str = Field(pattern=r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+    artifact_sha: str = Field(pattern=r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+
+
+class ContractTransitionRequest(BaseModel):
+    status: str
+    reason: str | None = Field(default=None, max_length=512)
 
 
 class ExecuteRequest(BaseModel):
@@ -224,3 +240,79 @@ def execute(request: ExecuteRequest):
         raise HTTPException(status_code=422, detail="lua_execution_failed")
     finally:
         _execution_slots.release()
+
+
+
+_registry_path = os.environ.get("AZVM_CONTRACT_REGISTRY_PATH", "/data/contracts-lifecycle.jsonl")
+contract_registry = ContractLifecycleRegistry(_registry_path)
+
+
+def require_admin(authorization: str | None) -> None:
+    expected = os.environ.get("AZVM_ADMIN_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=503, detail="contract_admin_not_configured")
+    supplied = authorization or ""
+    if not supplied.startswith("Bearer ") or not hmac.compare_digest(supplied[7:], expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+def lifecycle_http_error(exc: ContractLifecycleError) -> HTTPException:
+    code = str(exc)
+    if code == "contract_version_not_found":
+        return HTTPException(status_code=404, detail=code)
+    if code in {"contract_transition_invalid", "contract_version_already_active"}:
+        return HTTPException(status_code=409, detail=code)
+    return HTTPException(status_code=422, detail=code)
+
+
+@app.post("/contracts/register")
+def register_contract(
+    request: ContractRegistrationRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_admin(authorization)
+    try:
+        return contract_registry.register_version(**request.model_dump())
+    except ContractLifecycleError as exc:
+        raise lifecycle_http_error(exc) from exc
+
+
+@app.get("/contracts/{contract_id}/versions")
+def list_contract_versions(contract_id: str):
+    try:
+        return {
+            "contract_id": contract_id,
+            "versions": contract_registry.versions(contract_id=contract_id),
+        }
+    except ContractLifecycleError as exc:
+        raise lifecycle_http_error(exc) from exc
+
+
+@app.get("/contracts/{contract_id}/{version}")
+def get_contract_version(contract_id: str, version: str):
+    try:
+        contract = contract_registry.get(contract_id=contract_id, version=version)
+    except ContractLifecycleError as exc:
+        raise lifecycle_http_error(exc) from exc
+    if contract is None:
+        raise HTTPException(status_code=404, detail="contract_version_not_found")
+    return contract
+
+
+@app.post("/contracts/{contract_id}/{version}/status")
+def update_contract_status(
+    contract_id: str,
+    version: str,
+    request: ContractTransitionRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_admin(authorization)
+    try:
+        return contract_registry.transition(
+            contract_id=contract_id,
+            version=version,
+            status=request.status,
+            reason=request.reason,
+        )
+    except ContractLifecycleError as exc:
+        raise lifecycle_http_error(exc) from exc
