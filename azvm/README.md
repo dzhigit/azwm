@@ -99,10 +99,12 @@ The internal `azvm.matrix` module introduces the first event-processing slice:
 
 The current 1–3–9 matrix policy in `contracts/matrix_139.lua` defines
 40 payout positions: 1 at 5 ZER, 3 at 10 ZER, 9 at 15 ZER, and 27 at
-35 ZER. Completing all 40 positions totals 1,115 ZER. The engine itself does
-not hardcode these matrix values; they are contract policy. One Mint currently
-services at most the first four existing queue positions, subject to the
-135-ZER matrix allocation budget.
+35 ZER. Completing all 40 positions totals 1,115 ZER. After the 40th payout,
+the participant is permanently removed from the active matrix queue and is
+recorded in `completed_addresses`; later Mints cannot re-enroll that address.
+The engine itself does not hardcode these matrix values; they are contract
+policy. One Mint currently services at most the first four existing queue
+positions, subject to the 135-ZER matrix allocation budget.
 
 The matrix queue must shift as a whole on each new Mint, and a participant's
 payout depends on their current cell. The current test is only a distribution
