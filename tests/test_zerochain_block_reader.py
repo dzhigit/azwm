@@ -101,7 +101,9 @@ def test_reader_reads_bounded_range_in_chain_order():
 
     def rpc_call(method, params):
         calls.append((method, params))
-        return payloads[params[0]]
+        if method == "getblock":
+            return payloads[params[0]]
+        return payloads[params[0]]["hash"]
 
     blocks = ZeroChainBlockReader(rpc_call).get_blocks(100, 102)
 
@@ -113,6 +115,9 @@ def test_reader_reads_bounded_range_in_chain_order():
         ("getblock", [100, 2]),
         ("getblock", [101, 2]),
         ("getblock", [102, 2]),
+        ("getblockhash", [100]),
+        ("getblockhash", [101]),
+        ("getblockhash", [102]),
     ]
 
 
@@ -124,7 +129,12 @@ def test_reader_rejects_disconnected_block_range():
             "previousblockhash": "ff" * 32,
         },
     }
-    reader = ZeroChainBlockReader(lambda method, params: payloads[params[0]])
+    reader = ZeroChainBlockReader(
+        lambda method, params: (
+            payloads[params[0]] if method == "getblock"
+            else payloads[params[0]]["hash"]
+        )
+    )
 
     with pytest.raises(
         ZeroChainBlockReadError, match="zerochain_block_range_disconnected"
@@ -135,7 +145,9 @@ def test_reader_rejects_disconnected_block_range():
 def test_reader_rejects_block_below_requested_confirmation_threshold():
     payload = block_payload(height=100)
     payload["confirmations"] = 1
-    reader = ZeroChainBlockReader(lambda method, params: payload)
+    reader = ZeroChainBlockReader(
+        lambda method, params: payload if method == "getblock" else payload["hash"]
+    )
 
     with pytest.raises(
         ZeroChainBlockReadError, match="zerochain_block_confirmations_insufficient"
@@ -159,7 +171,9 @@ def test_reader_rejects_invalid_range_or_confirmation_policy(
 def test_reader_anchors_first_block_to_expected_previous_hash():
     payload = block_payload(height=100, block_hash="aa" * 32)
     payload["previousblockhash"] = "bb" * 32
-    reader = ZeroChainBlockReader(lambda method, params: payload)
+    reader = ZeroChainBlockReader(
+        lambda method, params: payload if method == "getblock" else payload["hash"]
+    )
 
     blocks = reader.get_blocks(100, 100, expected_previous_hash="bb" * 32)
     assert blocks[0].height == 100
@@ -224,3 +238,40 @@ def test_reader_rejects_hashblock_below_confirmation_threshold():
         ZeroChainBlockReadError, match="zerochain_block_confirmations_insufficient"
     ):
         reader.get_block_by_hash("aa" * 32, min_confirmations=2)
+
+
+def test_reader_rechecks_entire_range_and_rejects_reorg_during_scan():
+    payloads = {
+        100: block_payload(height=100, block_hash="aa" * 32),
+        101: {
+            **block_payload(height=101, block_hash="bb" * 32),
+            "previousblockhash": "aa" * 32,
+        },
+    }
+    canonical_checks = {100: 0, 101: 0}
+
+    def rpc_call(method, params):
+        if method == "getblock":
+            return payloads[params[0]]
+        height = params[0]
+        canonical_checks[height] += 1
+        # Height 100 changes after its first canonical check, simulating a
+        # reorg that occurs while the block range is being scanned.
+        if height == 100 and canonical_checks[height] > 0:
+            return "ff" * 32
+        return payloads[height]["hash"]
+
+    reader = ZeroChainBlockReader(rpc_call)
+    with pytest.raises(ZeroChainBlockReadError, match="zerochain_block_not_canonical"):
+        reader.get_blocks(100, 101)
+
+
+def test_reader_rejects_invalid_canonical_hash_during_range_validation():
+    payload = block_payload(height=100, block_hash="aa" * 32)
+    reader = ZeroChainBlockReader(
+        lambda method, params: payload if method == "getblock" else "not-a-hash"
+    )
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_canonical_block_hash_invalid"
+    ):
+        reader.get_blocks(100, 100)
