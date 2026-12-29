@@ -309,6 +309,7 @@ def test_event_api_rejects_non_integer_allocation_budget(tmp_path, monkeypatch, 
 
     assert response.status_code == 422
 
+
 def test_contract_registration_rejects_non_sha256_source_hash(tmp_path, monkeypatch):
     setup_registry(tmp_path, monkeypatch)
     payload = registration_payload()
@@ -319,4 +320,4 @@ def test_contract_registration_rejects_non_sha256_source_hash(tmp_path, monkeypa
     )
 
     assert response.status_code == 422
-\n
+
