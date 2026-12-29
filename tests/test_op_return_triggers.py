@@ -41,7 +41,7 @@ def test_non_contract_op_return_is_valid_but_not_a_contract_trigger():
     assert item.contract_operation is None
 
 
-@pytest.mark.parametrize("script_hex", ["6a", "6a4c", "6a4d01", "6a4e010000", "6a01ff51"])
+@pytest.mark.parametrize("script_hex", ["6a4c", "6a4d01", "6a4e010000", "6a01ff51"])
 def test_malformed_or_non_push_op_return_is_flagged_not_executed(script_hex):
     item = output(script_hex)
     assert item.is_op_return
@@ -63,3 +63,11 @@ def test_non_op_return_has_no_trigger_flags():
     item = output("76a914" + "00" * 20 + "88ac")
     assert not item.is_op_return
     assert item.trigger_flags == frozenset()
+
+
+
+def test_op_return_opcode_without_push_is_valid_empty_payload():
+    item = output("6a")
+    assert item.op_return_script_valid
+    assert item.op_return_payload == b""
+    assert item.trigger_flags == frozenset({"op_return", "op_return_valid"})
