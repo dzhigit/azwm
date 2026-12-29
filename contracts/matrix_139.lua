@@ -79,7 +79,10 @@ function execute(input)
     if queue == nil then
         return { accepted = false }
     end
-    local completed_source = state.completed_addresses or {}
+    local completed_source = state.completed_addresses
+    if completed_source == nil then
+        completed_source = {}
+    end
     if type(completed_source) ~= "table" then
         return { accepted = false }
     end
