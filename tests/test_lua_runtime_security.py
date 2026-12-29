@@ -80,3 +80,19 @@ def test_isolated_lua_execution_drains_large_worker_result():
 
     assert isinstance(result, str)
     assert len(result) == 262144
+
+
+def test_lua_runtime_limits_multi_return_tuple_items():
+    with pytest.raises(ValueError, match="result_too_large"):
+        execute_lua(
+            """
+            function execute(input)
+                local values = {}
+                for index = 1, 2001 do
+                    values[index] = index
+                end
+                return table.unpack(values)
+            end
+            """,
+            {},
+        )
