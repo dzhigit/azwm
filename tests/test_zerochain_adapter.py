@@ -294,3 +294,31 @@ def test_insight_adapter_rejects_oversized_http_response(monkeypatch):
             "https://insight.zerocurrency.io/insight-api-zero/tx/" + TXID,
             1.0,
         )
+
+
+def test_insight_json_preserves_decimal_output_precision(monkeypatch):
+    from decimal import Decimal
+    import azvm.chain as chain_module
+
+    class JsonResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit):
+            return b'{"value":0.00000150}'
+
+    monkeypatch.setattr(
+        chain_module,
+        "urlopen",
+        lambda request, timeout: JsonResponse(),
+    )
+
+    payload = chain_module._default_get_json(
+        "https://insight.zerocurrency.io/insight-api-zero/example",
+        1.0,
+    )
+    assert payload["value"] == Decimal("0.00000150")
+    assert chain_module._amount_to_satoshis(payload["value"]) == 150
