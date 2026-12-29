@@ -81,28 +81,29 @@ class IncomingEventProcessor:
             incoming.confirmations,
             incoming.output_index,
         )
-        if any(value is not None for value in chain_metadata):
-            if (
-                not isinstance(incoming.block_hash, str)
-                or len(incoming.block_hash) != 64
-                or any(char not in "0123456789abcdefABCDEF" for char in incoming.block_hash)
-                or type(incoming.block_height) is not int
-                or incoming.block_height < 0
-                or type(incoming.confirmations) is not int
-                or incoming.confirmations < 1
-                or type(incoming.output_index) is not int
-                or incoming.output_index < 0
-            ):
-                raise IncomingEventError("incoming_chain_metadata_invalid")
+        if any(value is None for value in chain_metadata):
+            raise IncomingEventError("incoming_chain_metadata_required")
+        if (
+            not isinstance(incoming.block_hash, str)
+            or len(incoming.block_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in incoming.block_hash)
+            or type(incoming.block_height) is not int
+            or incoming.block_height < 0
+            or type(incoming.confirmations) is not int
+            or incoming.confirmations < 1
+            or type(incoming.output_index) is not int
+            or incoming.output_index < 0
+        ):
+            raise IncomingEventError("incoming_chain_metadata_invalid")
 
-            # The idempotency key must identify this exact transaction output.
-            # Otherwise a caller could replay one output under a fresh event ID.
-            if (
-                len(tx_id) != 64
-                or any(char not in "0123456789abcdefABCDEF" for char in tx_id)
-                or event_id != f"{tx_id.lower()}:{incoming.output_index}"
-            ):
-                raise IncomingEventError("incoming_event_id_mismatch")
+        # The idempotency key must identify this exact transaction output.
+        # Otherwise a caller could replay one output under a fresh event ID.
+        if (
+            len(tx_id) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in tx_id)
+            or event_id != f"{tx_id.lower()}:{incoming.output_index}"
+        ):
+            raise IncomingEventError("incoming_event_id_mismatch")
 
         event = {
             "tx_id": tx_id,
@@ -113,13 +114,12 @@ class IncomingEventProcessor:
             "amount_units": incoming.amount_units,
             "finalized": True,
         }
-        if any(value is not None for value in chain_metadata):
-            event.update({
-                "block_hash": incoming.block_hash.lower(),
-                "block_height": incoming.block_height,
-                "confirmations": incoming.confirmations,
-                "output_index": incoming.output_index,
-            })
+        event.update({
+            "block_hash": incoming.block_hash.lower(),
+            "block_height": incoming.block_height,
+            "confirmations": incoming.confirmations,
+            "output_index": incoming.output_index,
+        })
         try:
             return self.executor.process_event(
                 registration["contract_id"],
