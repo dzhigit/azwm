@@ -71,3 +71,41 @@ def test_op_return_opcode_without_push_is_valid_empty_payload():
     assert item.op_return_script_valid
     assert item.op_return_payload == b""
     assert item.trigger_flags == frozenset({"op_return", "op_return_valid"})
+
+
+
+def test_versioned_contract_event_envelope_extracts_contract_and_sequence():
+    payload = b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:123"
+    item = output("6a" + bytes([len(payload)]).hex() + payload.hex())
+    assert item.contract_operation == "EVENT"
+    assert item.contract_metadata == {
+        "operation": "EVENT",
+        "contract_id": "MATRIX_139",
+        "protocol_version": 1,
+        "sequence": 123,
+    }
+    assert {
+        "contract_metadata_valid",
+        "contract_id:MATRIX_139",
+        "contract_protocol_version:1",
+        "contract_sequence",
+    }.issubset(item.trigger_flags)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:0:123",
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:-1",
+        b"ALTYN:CONTRACT:EVENT:bad-id:1:123",
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:123:extra",
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:x:123",
+    ],
+)
+def test_invalid_contract_metadata_is_not_exposed(payload):
+    item = output("6a" + bytes([len(payload)]).hex() + payload.hex())
+    assert item.has_contract_marker
+    assert item.contract_operation == "EVENT"
+    assert item.contract_metadata is None
+    assert "contract_metadata_absent_or_invalid" in item.trigger_flags
+    assert "contract_metadata_valid" not in item.trigger_flags
