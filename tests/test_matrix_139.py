@@ -130,6 +130,14 @@ def test_multiple_participants_complete_without_exceeding_matrix_budget(tmp_path
         assert allocation_total(result) <= 150
 
         state = result["state"]
+        assert (
+            state["total_referrer"]
+            + state["total_matrix_paid"]
+            + state["system_retained"]
+            == state["total_minted"]
+        )
+        assert state["total_referrer"] == mint_number * 15
+        assert state["total_minted"] == mint_number * 150
         last_mint = state["last_mint"]
         processed = last_mint["processed"]
         processed_addresses = [item["address"] for item in processed]
