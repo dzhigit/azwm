@@ -262,7 +262,7 @@ def test_matrix_recovery_fails_closed_on_truncated_journal_tail(tmp_path):
         "recorded_at": 1,
     }
     path.write_bytes(
-        (json.dumps(valid, separators=(",", ":")) + "\\n").encode("utf-8")
+        (json.dumps(valid, separators=(",", ":")) + "\n").encode("utf-8")
         + b'{"contract_id":"contract-1","event_id":"tx-partial"'
     )
 
