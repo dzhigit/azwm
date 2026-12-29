@@ -51,7 +51,7 @@ def test_duplicate_event_does_not_create_duplicate_payout_intents(tmp_path):
     first = engine.process_event("contract-A", "event-1", CONTRACT, {})
     second = engine.process_event("contract-A", "event-1", CONTRACT, {})
 
-    assert second == {"status": "duplicate", "event_id": "event-1"}
+    assert second == first
     assert engine.store.payout_intents("contract-A") == first["payout_intents"]
 
 
