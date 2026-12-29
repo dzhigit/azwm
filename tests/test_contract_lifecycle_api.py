@@ -321,13 +321,14 @@ def test_contract_registration_rejects_non_sha256_source_hash(tmp_path, monkeypa
 
     assert response.status_code == 422
 
+
 def test_contract_source_upload_rejects_invalid_unicode_with_422(tmp_path, monkeypatch):
     setup_registry(tmp_path, monkeypatch)
 
     response = client.post(
         "/contracts/source",
-        json={"source": "\ud800"},
-        headers=headers(),
+        content=b'{"source":"\\ud800"}',
+        headers={**headers(), "content-type": "application/json"},
     )
 
     assert response.status_code == 422
