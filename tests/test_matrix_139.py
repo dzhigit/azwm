@@ -244,3 +244,44 @@ def test_matrix_contract_requires_exact_150_unit_mint():
             },
         )
         assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_malformed_queue_container_and_entries():
+    from azvm.app import execute_lua
+
+    invalid_queues = [
+        "not-a-queue",
+        {"1": {"address": "A", "level": 1, "paid": 0}},
+        [{"address": "A", "level": 1, "paid": 0, "completed": True}],
+    ]
+    for queue in invalid_queues:
+        result = execute_lua(
+            CONTRACT,
+            {
+                "event": {
+                    "amount_units": 150,
+                    "participant": "B",
+                    "referrer": "R",
+                },
+                "state": {"matrix_queue": queue},
+            },
+        )
+        assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_non_table_completed_registry():
+    from azvm.app import execute_lua
+
+    result = execute_lua(
+        CONTRACT,
+        {
+            "event": {
+                "amount_units": 150,
+                "participant": "B",
+                "referrer": "R",
+            },
+            "state": {"completed_addresses": "corrupt"},
+        },
+    )
+
+    assert result == {"accepted": False}
