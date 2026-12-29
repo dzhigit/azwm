@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .app import execute_lua
 
 MAX_IDENTIFIER_LENGTH = 256
 MAX_STATE_KEY_LENGTH = 256
@@ -457,6 +456,8 @@ class MatrixEngine:
         event_id = _validate_identifier(event_id, "event_id_invalid")
         if not isinstance(event, dict):
             raise MatrixValidationError("event_must_be_object")
+
+        from .app import execute_lua
 
         with self._contract_lock(contract_id):
             if self.store.has_processed(contract_id, event_id):
