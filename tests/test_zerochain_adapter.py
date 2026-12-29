@@ -94,6 +94,7 @@ def test_rejects_unconfirmed_transaction():
 def test_waits_for_confirmation_policy():
     responses = fixture_responses()
     responses[f"tx/{TXID}"]["confirmations"] = 5
+    responses[f"tx/{TXID}"]["blockheight"] = 500_006
     adapter, _ = make_adapter(responses, min_confirmations=6)
 
     with pytest.raises(ZeroChainPendingError, match="zerochain_confirmations_insufficient"):
