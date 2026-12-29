@@ -202,6 +202,24 @@ The inspected published Zero source (`zerocurrencycoin/Zero`, branch `master`) c
 
 These source facts support integer/output-level validation, but do not prove that mainnet/testnet nodes expose the required indexes or runtime flags. No dust/minimum payout threshold, deployed datacarrier setting, or current RPC configuration is inferred here.
 
+## Additional address-history index research
+
+The public ZeroChain Wallet/Explorer source (`ZeroChaininfo/ZeroChainWallet`, `main`) was inspected:
+
+- Its `config_api.php` randomly selects among three Insight-compatible backends: `insight.zerocurrency.io/insight-api-zero`, `zeroapi.cryptonode.cloud/insight-api-zero`, and `explorer.zer.zelcore.io/api`.
+- `address.php` queries `/addr/{address}` for address summary and `/txs?address={address}&pageNum={n}` for paginated transaction history. The UI displays the total transaction appearance count and Prev/Next pagination.
+- For each history row it requests `/tx/{txid}` and displays inputs, outputs, amount, block height/hash and confirmations.
+- The public wrapper's `api.php` exposes address summary endpoints, but does not itself expose a dedicated matrix lifecycle endpoint.
+- A live example `/api/addressinfo/{address}` response was readable and returned `addrStr`, balances, `txApperances`, and a transaction-ID list (example address only; not a project participant). This demonstrates that the public explorer has an address-to-transaction index.
+
+Operational test limitation:
+- Direct requests to the three Insight backend hosts through the available web retrieval path returned inaccessible/internal errors. The `zerochain.info` address summary endpoint worked, but it does not return complete transaction outputs or provide a cryptographic proof.
+- No participant address or source deposit outpoint was supplied in this task, so no real participant lifecycle was scanned.
+- The explorer's source shows paginated history and per-tx details, but this is still an explorer/indexer service. It is not proof that the returned transaction list is complete, current, independently verified, or reorg-safe. It must be cross-checked against an independently operated ZeroChain node before it can be used for authoritative accounting.
+- The backend list is selected randomly by the explorer frontend; this does not establish that all three services are currently healthy or independent.
+
+Practical consequence: address history is a viable discovery input for a read-only audit tool. It can identify candidate entry and payout transactions, after which every candidate must be checked by txid/vout, exact recipient script, integer base-unit amount, block canonicality and confirmation policy. It cannot by itself determine that a matching transfer is a matrix payout; event identity/protocol semantics are still required.
+
 ## Required live-chain evidence before implementation
 
 The published source is not proof of the current deployed node configuration. Before selecting A or B, obtain:
