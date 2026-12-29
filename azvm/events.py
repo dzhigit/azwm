@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .matrix import MAX_AMOUNT_UNITS, MatrixEngine, MatrixValidationError, _validate_identifier
+from .contract_executor import ActiveContractExecutor, ContractExecutionError
+from .matrix import MAX_AMOUNT_UNITS, MatrixValidationError, _validate_identifier
 from .registry import ContractAddressRegistry
 
 
@@ -36,15 +37,13 @@ class VerifiedIncomingEvent:
 class IncomingEventProcessor:
     """Routes adapter-verified payments to the contract bound to their address."""
 
-    def __init__(self, registry: ContractAddressRegistry, engine: MatrixEngine):
+    def __init__(self, registry: ContractAddressRegistry, executor: ActiveContractExecutor):
         self.registry = registry
-        self.engine = engine
+        self.executor = executor
 
     def process(
         self,
         incoming: VerifiedIncomingEvent,
-        *,
-        script: str,
     ) -> dict[str, Any]:
         if not isinstance(incoming, VerifiedIncomingEvent):
             raise IncomingEventError("verified_event_required")
@@ -122,12 +121,11 @@ class IncomingEventProcessor:
                 "output_index": incoming.output_index,
             })
         try:
-            return self.engine.process_event(
+            return self.executor.process_event(
                 registration["contract_id"],
                 event_id,
-                script,
                 event,
                 allocation_budget={asset: incoming.amount_units},
             )
-        except MatrixValidationError as exc:
+        except (MatrixValidationError, ContractExecutionError) as exc:
             raise IncomingEventError(str(exc)) from exc
