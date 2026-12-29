@@ -56,6 +56,32 @@ fly deploy --config fly.azvm.toml
 The existing `fly.toml` continues to describe the separate `altynka-agent`
 application. Do not deploy AZVM with the default config.
 
+## Immutable contract source and lifecycle-gated execution
+
+Contract source is uploaded through the authenticated `POST /contracts/source`
+endpoint. AZVM stores the exact UTF-8 bytes under their SHA-256 digest and never
+overwrites an existing digest path. The returned `source_sha` is then supplied
+to `POST /contracts/register`; registration is rejected until that source is
+present.
+
+The lifecycle-gated event endpoint is
+`POST /contracts/{contract_id}/events`. It requires the AZVM admin bearer
+token in this prototype and accepts an event ID, event object, and optional
+allocation budget. It resolves the single `ACTIVE` version, loads source by
+its registered SHA-256, verifies the bytes again, rechecks the active version,
+and only then invokes the MatrixEngine. Missing, paused, revoked, or corrupted
+source fails closed. The endpoint creates journaled state and review-only
+payout intents; it does not sign or transfer funds.
+
+The legacy `POST /execute` endpoint remains a sandbox/prototype endpoint for
+runtime tests and development. It is not the lifecycle-gated contract execution
+path and must not be exposed as a production contract-ingestion interface.
+
+Container paths default to temporary local paths for development. The
+container image configures source files, lifecycle journal, and matrix state
+under `/data`; durable operation still requires a persistent volume mounted
+there. All current file stores remain single-process/single-writer.
+
 ## Initial Matrix Engine
 
 The internal `azvm.matrix` module introduces the first event-processing slice:
