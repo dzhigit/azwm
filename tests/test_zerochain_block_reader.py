@@ -82,3 +82,74 @@ def test_reader_wraps_malformed_rpc_result():
 def test_reader_requires_callable_transport():
     with pytest.raises(TypeError, match="zerochain_rpc_callable_required"):
         ZeroChainBlockReader(None)
+
+
+
+def test_reader_reads_bounded_range_in_chain_order():
+    payloads = {
+        100: block_payload(height=100, block_hash="aa" * 32),
+        101: {
+            **block_payload(height=101, block_hash="bb" * 32),
+            "previousblockhash": "aa" * 32,
+        },
+        102: {
+            **block_payload(height=102, block_hash="cc" * 32),
+            "previousblockhash": "bb" * 32,
+        },
+    }
+    calls = []
+
+    def rpc_call(method, params):
+        calls.append((method, params))
+        return payloads[params[0]]
+
+    blocks = ZeroChainBlockReader(rpc_call).get_blocks(100, 102)
+
+    assert [block.height for block in blocks] == [100, 101, 102]
+    assert [block.block_hash for block in blocks] == [
+        "aa" * 32, "bb" * 32, "cc" * 32
+    ]
+    assert calls == [
+        ("getblock", [100, 2]),
+        ("getblock", [101, 2]),
+        ("getblock", [102, 2]),
+    ]
+
+
+def test_reader_rejects_disconnected_block_range():
+    payloads = {
+        100: block_payload(height=100, block_hash="aa" * 32),
+        101: {
+            **block_payload(height=101, block_hash="bb" * 32),
+            "previousblockhash": "ff" * 32,
+        },
+    }
+    reader = ZeroChainBlockReader(lambda method, params: payloads[params[0]])
+
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_block_range_disconnected"
+    ):
+        reader.get_blocks(100, 101)
+
+
+def test_reader_rejects_block_below_requested_confirmation_threshold():
+    payload = block_payload(height=100)
+    payload["confirmations"] = 1
+    reader = ZeroChainBlockReader(lambda method, params: payload)
+
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_block_confirmations_insufficient"
+    ):
+        reader.get_blocks(100, 100, min_confirmations=2)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "confirmations"),
+    [(-1, 1, 1), (2, 1, 1), (1.0, 2, 1), (1, 2.0, 1), (1, 2, 0), (1, 2, True)],
+)
+def test_reader_rejects_invalid_range_or_confirmation_policy(
+    start, end, confirmations
+):
+    reader = ZeroChainBlockReader(lambda method, params: block_payload())
+    with pytest.raises(ValueError):
+        reader.get_blocks(start, end, min_confirmations=confirmations)
