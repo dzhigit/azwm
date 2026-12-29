@@ -117,11 +117,17 @@ The engine itself does not hardcode these matrix values; they are contract
 policy. One Mint currently services at most the first four existing queue
 positions, subject to the 135-ZER matrix allocation budget.
 
-The matrix queue must shift as a whole on each new Mint, and a participant's
-payout depends on their current cell. The current test is only a distribution
-calculation fixture: the complete queue transition/placement algorithm is not
-yet implemented. Do not treat the fixture's supplied `current_slots` as the
-final queue engine.
+The current Lua policy implements a flat FIFO queue, not a tree-based
+parent/child slot-placement engine. On each Mint it examines at most the first
+four active queue entries in order, pays each eligible participant once if the
+next allocation fits within the 135-unit matrix budget, and stops at the first
+allocation that does not fit; it never skips ahead. Participants retain their
+queue order while progressing through the four payout levels, and are removed
+only after all 40 positions are paid. Tests cover single- and multi-participant
+cycles, FIFO order, the budget stop condition, completion, and prevention of
+re-entry. This is the currently implemented first-pass FIFO distribution
+policy, not an independently audited final matrix protocol or a production
+payment system.
 
 Allocation amounts must be positive integers in the smallest asset unit;
 floating-point token amounts are deliberately rejected. Contract state updates
