@@ -101,6 +101,43 @@ def test_waits_for_confirmation_policy():
         adapter.verify_incoming_output(tx_id=TXID, output_index=0, expected_address=ADDRESS)
 
 
+def test_stream_policy_can_accept_one_confirmation_without_changing_default():
+    responses = fixture_responses()
+    responses["status?q=getInfo"]["info"]["blocks"] = 500_000
+    responses[f"tx/{TXID}"]["confirmations"] = 1
+    responses[f"tx/{TXID}"]["blockheight"] = 500_000
+    responses[f"block/{BLOCK_HASH}"]["confirmations"] = 1
+    adapter, _ = make_adapter(responses, min_confirmations=6)
+
+    with pytest.raises(ZeroChainPendingError, match="zerochain_confirmations_insufficient"):
+        adapter.verify_incoming_output(
+            tx_id=TXID, output_index=0, expected_address=ADDRESS
+        )
+
+    event = adapter.verify_incoming_output(
+        tx_id=TXID,
+        output_index=0,
+        expected_address=ADDRESS,
+        min_confirmations=1,
+    )
+    assert event.confirmations == 1
+    assert event.finalized is True
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, "1"])
+def test_rejects_invalid_per_event_confirmation_threshold(value):
+    adapter, _ = make_adapter(fixture_responses())
+    with pytest.raises(
+        ZeroChainVerificationError, match="zerochain_min_confirmations_invalid"
+    ):
+        adapter.verify_incoming_output(
+            tx_id=TXID,
+            output_index=0,
+            expected_address=ADDRESS,
+            min_confirmations=value,
+        )
+
+
 def test_rejects_wrong_network():
     adapter, _ = make_adapter(fixture_responses(), network="testnet")
 
