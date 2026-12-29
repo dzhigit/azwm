@@ -37,7 +37,7 @@ def _default_get_json(url: str, timeout: float) -> dict[str, Any]:
             raw = response.read(MAX_INSIGHT_RESPONSE_BYTES + 1)
             if len(raw) > MAX_INSIGHT_RESPONSE_BYTES:
                 raise ZeroChainVerificationError("zerochain_response_too_large")
-            payload = json.loads(raw.decode("utf-8"))
+            payload = json.loads(raw.decode("utf-8"), parse_float=Decimal)
     except ZeroChainVerificationError:
         raise
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
