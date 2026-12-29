@@ -67,3 +67,40 @@ class ZeroChainBlockReader:
                 raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
 
         return block
+
+    def get_blocks(
+        self,
+        start_height: int,
+        end_height: int,
+        *,
+        min_confirmations: int = 1,
+    ) -> tuple[ScannedBlock, ...]:
+        """Read a bounded canonical block range in chain order.
+
+        Results live only in the caller's working memory. This method does not
+        persist a cursor, transaction history, or participant state.
+        """
+        if (
+            type(start_height) is not int
+            or type(end_height) is not int
+            or start_height < 0
+            or end_height < start_height
+        ):
+            raise ValueError("zerochain_block_range_invalid")
+        if type(min_confirmations) is not int or min_confirmations < 1:
+            raise ValueError("zerochain_min_confirmations_invalid")
+
+        blocks: list[ScannedBlock] = []
+        previous: ScannedBlock | None = None
+        for height in range(start_height, end_height + 1):
+            block = self.get_block(height)
+            if block.confirmations < min_confirmations:
+                raise ZeroChainBlockReadError(
+                    "zerochain_block_confirmations_insufficient"
+                )
+            if previous is not None and block.previous_block_hash != previous.block_hash:
+                raise ZeroChainBlockReadError("zerochain_block_range_disconnected")
+            blocks.append(block)
+            previous = block
+
+        return tuple(blocks)
