@@ -764,7 +764,20 @@ def test_event_payload_is_frozen_before_waiting_for_lua_execution(tmp_path, monk
     )
     assert replay == results[0]
 
-def test_matrix_rejects_allocation_budget_with_too_many_assets(tmp_path):
+def test_matrix_accepts_allocation_budget_at_asset_limit():
+    from azvm.matrix import (
+        MAX_ALLOCATION_BUDGET_ASSETS,
+        _validate_allocation_budget,
+    )
+
+    budget = {
+        f"ASSET-{index}": 1
+        for index in range(MAX_ALLOCATION_BUDGET_ASSETS)
+    }
+    assert _validate_allocation_budget([], budget) == budget
+
+
+def test_matrix_rejects_allocation_budget_with_too_many_assets():
     from azvm.matrix import _validate_allocation_budget
 
     budget = {f"ASSET-{index}": 1 for index in range(65)}
