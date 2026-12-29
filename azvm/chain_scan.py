@@ -16,6 +16,51 @@ _HEX_BYTES = re.compile(r"^(?:[0-9a-fA-F]{2})*$")
 MAX_MONEY_UNITS = (2**63) - 1
 
 
+_CONTRACT_MARKER = b"ALTYN:CONTRACT:"
+_OPERATION_TOKEN = re.compile(rb"^[A-Z][A-Z0-9_]{0,31}$")
+
+
+def _decode_op_return(script_hex: str) -> tuple[bytes | None, bool]:
+    """Decode pushed bytes after OP_RETURN; malformed scripts remain inspectable."""
+    raw = bytes.fromhex(script_hex)
+    if not raw or raw[0] != 0x6A:
+        return None, False
+
+    cursor = 1
+    chunks: list[bytes] = []
+    while cursor < len(raw):
+        opcode = raw[cursor]
+        cursor += 1
+        if opcode == 0x00:
+            size = 0
+        elif 1 <= opcode <= 75:
+            size = opcode
+        elif opcode == 0x4C:
+            if cursor >= len(raw):
+                return None, False
+            size = raw[cursor]
+            cursor += 1
+        elif opcode == 0x4D:
+            if cursor + 2 > len(raw):
+                return None, False
+            size = int.from_bytes(raw[cursor:cursor + 2], "little")
+            cursor += 2
+        elif opcode == 0x4E:
+            if cursor + 4 > len(raw):
+                return None, False
+            size = int.from_bytes(raw[cursor:cursor + 4], "little")
+            cursor += 4
+        else:
+            return None, False
+
+        if cursor + size > len(raw):
+            return None, False
+        chunks.append(raw[cursor:cursor + size])
+        cursor += size
+
+    return b"".join(chunks), True
+
+
 class ZeroChainBlockParseError(ValueError):
     """Raised when a verbose ZeroChain block response is malformed."""
 
@@ -37,6 +82,49 @@ class ScannedOutput:
     @property
     def is_op_return(self) -> bool:
         return self.script_hex.startswith("6a")
+
+    @property
+    def op_return_payload(self) -> bytes | None:
+        payload, valid = _decode_op_return(self.script_hex)
+        return payload if valid else None
+
+    @property
+    def op_return_script_valid(self) -> bool:
+        _, valid = _decode_op_return(self.script_hex)
+        return valid
+
+    @property
+    def has_contract_marker(self) -> bool:
+        payload = self.op_return_payload
+        return payload is not None and payload.startswith(_CONTRACT_MARKER)
+
+    @property
+    def contract_operation(self) -> str | None:
+        payload = self.op_return_payload
+        if payload is None or not payload.startswith(_CONTRACT_MARKER):
+            return None
+        token = payload[len(_CONTRACT_MARKER):].split(b":", 1)[0]
+        if not _OPERATION_TOKEN.fullmatch(token):
+            return None
+        return token.decode("ascii")
+
+    @property
+    def trigger_flags(self) -> frozenset[str]:
+        """Cheap recognition flags only; never an authorization decision."""
+        flags: set[str] = set()
+        if not self.is_op_return:
+            return frozenset()
+        flags.add("op_return")
+        if not self.op_return_script_valid:
+            flags.add("op_return_malformed")
+            return frozenset(flags)
+        flags.add("op_return_valid")
+        if self.has_contract_marker:
+            flags.add("altyn_contract_marker")
+            operation = self.contract_operation
+            if operation is not None:
+                flags.add("contract_operation:" + operation)
+        return frozenset(flags)
 
 
 @dataclass(frozen=True)
