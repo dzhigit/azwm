@@ -30,3 +30,28 @@ def test_source_store_does_not_publish_file_after_uncertain_fsync(tmp_path, monk
     assert store.put(source) == {"source_sha": digest, "status": "stored"}
     assert store.get(digest) == source
     assert not list(store.root.glob(".source-*"))
+
+
+def test_source_store_keeps_published_file_after_directory_fsync_error(tmp_path, monkeypatch):
+    store = ContractSourceStore(tmp_path / "sources")
+    source = "function execute(input) return input + 1 end"
+    original_fsync = os.fsync
+    calls = 0
+
+    def fsync_then_fail_directory(fd):
+        nonlocal calls
+        original_fsync(fd)
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated directory fsync error")
+
+    monkeypatch.setattr(source_module.os, "fsync", fsync_then_fail_directory)
+    with pytest.raises(OSError, match="directory fsync"):
+        store.put(source)
+
+    digest = store.digest(source)
+    assert store.get(digest) == source
+
+    monkeypatch.setattr(source_module.os, "fsync", original_fsync)
+    assert store.put(source) == {"source_sha": digest, "status": "duplicate"}
+    assert not list(store.root.glob(".source-*"))
