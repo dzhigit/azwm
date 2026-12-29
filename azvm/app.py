@@ -14,7 +14,6 @@ from lupa import LuaMemoryError, LuaRuntime
 
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
 from .contract_source_store import ContractSourceError, ContractSourceStore
-from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 logger = logging.getLogger("azvm")
 
@@ -262,6 +261,7 @@ contract_registry = ContractLifecycleRegistry(_registry_path)
 contract_sources = ContractSourceStore(_source_path)
 
 from .matrix import FileStateStore, MatrixEngine
+from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 matrix_engine = MatrixEngine(FileStateStore(_state_path))
 contract_executor = ActiveContractExecutor(matrix_engine, contract_registry, contract_sources)
