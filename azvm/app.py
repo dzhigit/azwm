@@ -220,6 +220,8 @@ def health():
 
 @app.post("/execute")
 def execute(request: ExecuteRequest):
+    if os.environ.get("AZVM_ENABLE_RAW_EXECUTE") != "true":
+        raise HTTPException(status_code=404, detail="raw_execute_disabled")
     if len(request.script.encode("utf-8")) > MAX_SCRIPT_BYTES:
         raise HTTPException(status_code=413, detail="script_too_large")
 
