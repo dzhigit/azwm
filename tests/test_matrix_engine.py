@@ -519,3 +519,70 @@ def test_matrix_execution_failures_never_partially_commit(
     assert not store.has_processed("contract-atomic", "event-failure")
     assert store.payout_intents("contract-atomic") == []
     assert not path.exists()
+
+
+def test_concurrent_distinct_events_on_one_contract_preserve_every_update(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ZER", amount_units = 1 }
+            },
+            state_updates = { processed_count = (input.state.processed_count or 0) + 1 }
+        }
+    end
+    """
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    engine = MatrixEngine(store)
+
+    def submit(index):
+        return engine.process_event(
+            "contract-concurrent", f"event-{index}", contract, {"index": index}
+        )
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(submit, range(24)))
+
+    assert len(results) == 24
+    assert all(result["status"] == "processed" for result in results)
+    assert store.snapshot("contract-concurrent")["processed_count"] == 24
+    assert store.snapshot("contract-concurrent")["balance:ZER:A"] == 24
+    assert len(store.payout_intents("contract-concurrent")) == 24
+
+    recovered = FileStateStore(path)
+    assert recovered.snapshot("contract-concurrent") == store.snapshot("contract-concurrent")
+    assert len(recovered.payout_intents("contract-concurrent")) == 24
+
+
+def test_balance_overflow_does_not_partially_commit_or_create_payout_intent(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    engine = MatrixEngine(store)
+    fingerprint = "e" * 64
+
+    store.commit(
+        "contract-overflow",
+        "event-max",
+        [{"recipient": "A", "asset": "ZER", "amount_units": (2**63) - 1}],
+        {},
+        event_fingerprint=fingerprint,
+    )
+    before_bytes = path.read_bytes()
+    before_state = store.snapshot("contract-overflow")
+    before_intents = store.payout_intents("contract-overflow")
+
+    with pytest.raises(RuntimeError, match="state_balance_overflow"):
+        store.commit(
+            "contract-overflow",
+            "event-overflow",
+            [{"recipient": "A", "asset": "ZER", "amount_units": 1}],
+            {"checkpoint": "must_not_commit"},
+            event_fingerprint="f" * 64,
+        )
+
+    assert path.read_bytes() == before_bytes
+    assert store.snapshot("contract-overflow") == before_state
+    assert store.payout_intents("contract-overflow") == before_intents
+    assert not store.has_processed("contract-overflow", "event-overflow")
