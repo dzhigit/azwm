@@ -1,0 +1,143 @@
+import pytest
+
+from azvm.contract_lifecycle import (
+    ContractLifecycleError,
+    ContractLifecycleRegistry,
+)
+
+SOURCE_SHA = "a" * 40
+ARTIFACT_SHA = "b" * 64
+
+
+def register(registry, version="1.0.0", source_sha=SOURCE_SHA):
+    return registry.register_version(
+        contract_id="ALTYN:CONTRACT:MATRIX_139",
+        version=version,
+        source_sha=source_sha,
+        artifact_sha=ARTIFACT_SHA,
+    )
+
+
+def move(registry, status, version="1.0.0", reason=None):
+    return registry.transition(
+        contract_id="ALTYN:CONTRACT:MATRIX_139",
+        version=version,
+        status=status,
+        reason=reason,
+    )
+
+
+def test_contract_version_follows_review_activation_pause_and_revoke(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    created = register(registry)
+    assert created["contract"]["status"] == "DRAFT"
+
+    assert move(registry, "VERIFYING")["status"] == "VERIFYING"
+    assert move(registry, "APPROVED")["status"] == "APPROVED"
+    active = move(registry, "ACTIVE")
+    assert active["status"] == "ACTIVE"
+    assert registry.active_version(
+        contract_id="ALTYN:CONTRACT:MATRIX_139"
+    )["version"] == "1.0.0"
+
+    assert move(registry, "PAUSED", reason="maintenance")["status"] == "PAUSED"
+    assert registry.active_version(
+        contract_id="ALTYN:CONTRACT:MATRIX_139"
+    ) is None
+    assert move(registry, "ACTIVE")["status"] == "ACTIVE"
+    assert move(registry, "REVOKED", reason="retired")["status"] == "REVOKED"
+
+
+def test_rejected_contract_cannot_be_activated(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    register(registry)
+    move(registry, "VERIFYING")
+    move(registry, "REJECTED", reason="static check failed")
+
+    with pytest.raises(ContractLifecycleError, match="contract_transition_invalid"):
+        move(registry, "ACTIVE")
+
+
+def test_only_one_version_can_be_active_for_a_contract(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    register(registry, "1.0.0")
+    move(registry, "VERIFYING")
+    move(registry, "APPROVED")
+    move(registry, "ACTIVE")
+
+    register(registry, "1.1.0", source_sha="c" * 40)
+    move(registry, "VERIFYING", version="1.1.0")
+    move(registry, "APPROVED", version="1.1.0")
+
+    with pytest.raises(
+        ContractLifecycleError, match="contract_version_already_active"
+    ):
+        move(registry, "ACTIVE", version="1.1.0")
+
+
+def test_contract_version_source_and_artifact_are_immutable(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    register(registry)
+
+    with pytest.raises(ContractLifecycleError, match="contract_version_immutable"):
+        register(registry, source_sha="c" * 40)
+
+
+def test_registration_is_idempotent_and_journal_recovers(tmp_path):
+    path = tmp_path / "contracts.jsonl"
+    registry = ContractLifecycleRegistry(path)
+    assert register(registry)["status"] == "registered"
+    assert register(registry)["status"] == "duplicate"
+    move(registry, "VERIFYING")
+    move(registry, "APPROVED")
+
+    recovered = ContractLifecycleRegistry(path)
+    contract = recovered.get(
+        contract_id="ALTYN:CONTRACT:MATRIX_139",
+        version="1.0.0",
+    )
+    assert contract["status"] == "APPROVED"
+    assert contract["source_sha"] == SOURCE_SHA
+    assert contract["artifact_sha"] == ARTIFACT_SHA
+
+
+def test_second_active_version_is_rejected_without_changing_first(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    register(registry, "1.0.0")
+    move(registry, "VERIFYING", "1.0.0")
+    move(registry, "APPROVED", "1.0.0")
+    move(registry, "ACTIVE", "1.0.0")
+
+    register(registry, "2.0.0", source_sha="c" * 40)
+    move(registry, "VERIFYING", "2.0.0")
+    move(registry, "APPROVED", "2.0.0")
+    with pytest.raises(
+        ContractLifecycleError, match="contract_version_already_active"
+    ):
+        move(registry, "ACTIVE", "2.0.0")
+
+    assert registry.active_version(
+        contract_id="ALTYN:CONTRACT:MATRIX_139"
+    )["version"] == "1.0.0"
+
+
+def test_failed_contract_must_be_paused_before_reactivation(tmp_path):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    register(registry)
+    move(registry, "VERIFYING")
+    move(registry, "APPROVED")
+    move(registry, "ACTIVE")
+    move(registry, "FAILED", reason="runtime exception")
+
+    with pytest.raises(ContractLifecycleError, match="contract_transition_invalid"):
+        move(registry, "ACTIVE")
+
+    assert move(registry, "PAUSED")["status"] == "PAUSED"
+    assert move(registry, "ACTIVE")["status"] == "ACTIVE"
+
+
+def test_lifecycle_journal_fails_closed_when_truncated(tmp_path):
+    path = tmp_path / "contracts.jsonl"
+    path.write_text('{"contract_id":"broken"', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="contract_lifecycle_truncated:1"):
+        ContractLifecycleRegistry(path)
