@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+import pytest
+
 from azvm.contract_executor import ActiveContractExecutor
 from azvm.contract_lifecycle import ContractLifecycleRegistry
 from azvm.contract_source_store import ContractSourceStore
-from azvm.matrix import FileStateStore, MatrixEngine
+from azvm.matrix import FileStateStore, MatrixEngine, MatrixValidationError
 
 
 CONTRACT_ID = "ALTYN:CONTRACT:MATRIX_139"
@@ -169,3 +171,92 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
     assert final["state"]["matrix_queue"] == []
     assert all(item["recipient"] != participants[0] for item in final["payout_intents"])
     assert all(_is_completed(final["state"], address) for address in participants)
+
+
+
+@pytest.mark.parametrize(
+    "corrupt_updates",
+    [
+        {
+            "matrix_queue": [
+                {"address": "DUPLICATE", "level": 1, "paid": 0},
+                {"address": "DUPLICATE", "level": 1, "paid": 0},
+            ],
+            "completed_addresses": {},
+        },
+        {
+            "matrix_queue": [
+                {"address": "ALREADY-RETIRED", "level": 1, "paid": 0},
+            ],
+            "completed_addresses": {"ALREADY-RETIRED": True},
+        },
+        {
+            "matrix_queue": [
+                {"address": "INVALID-LEVEL", "level": 5, "paid": 0},
+            ],
+            "completed_addresses": {},
+        },
+        {
+            "matrix_queue": [
+                {"address": "INVALID-PROGRESS", "level": 1, "paid": 1},
+            ],
+            "completed_addresses": {},
+        },
+        {
+            "matrix_queue": [
+                {"address": "INVALID-MEMBER", "level": 1, "paid": 0, "completed": True},
+            ],
+            "completed_addresses": {},
+        },
+    ],
+)
+def test_real_matrix_contract_rejects_corrupt_queue_state_without_partial_commit(
+    tmp_path, corrupt_updates
+):
+    source = CONTRACT_PATH.read_text(encoding="utf-8")
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    journal_path = tmp_path / "matrix.jsonl"
+    store = FileStateStore(journal_path)
+    executor = ActiveContractExecutor(MatrixEngine(store), lifecycle, sources)
+
+    stored = sources.put(source)
+    lifecycle.register_version(
+        contract_id=CONTRACT_ID,
+        version="1.0.0",
+        source_sha=stored["source_sha"],
+        artifact_sha="d" * 64,
+    )
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE")
+
+    # Seed a previously committed but structurally inconsistent state. The
+    # next real contract execution must reject it before creating any payout.
+    store.commit(
+        CONTRACT_ID,
+        "seed-corrupt-state",
+        [],
+        corrupt_updates,
+        event_fingerprint="e" * 64,
+    )
+    state_before = store.snapshot(CONTRACT_ID)
+    journal_before = journal_path.read_bytes()
+    intents_before = store.payout_intents(CONTRACT_ID)
+
+    with pytest.raises(MatrixValidationError, match="matrix_event_rejected"):
+        executor.process_event(
+            CONTRACT_ID,
+            "mint-after-corruption",
+            {
+                "amount_units": 150,
+                "participant": "NEW-PARTICIPANT",
+                "referrer": "REFERRER",
+            },
+            allocation_budget={"ZER": 150},
+        )
+
+    assert store.snapshot(CONTRACT_ID) == state_before
+    assert journal_path.read_bytes() == journal_before
+    assert store.payout_intents(CONTRACT_ID) == intents_before
+    assert not store.has_processed(CONTRACT_ID, "mint-after-corruption")
