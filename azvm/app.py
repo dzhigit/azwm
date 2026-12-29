@@ -200,12 +200,12 @@ def execute_isolated(script, input_data):
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(target=_lua_worker, args=(script, input_data, sender))
     started = False
-    deadline = time.monotonic() + EXECUTION_TIMEOUT_SECONDS
 
     try:
         process.start()
         started = True
         sender.close()
+        deadline = time.monotonic() + EXECUTION_TIMEOUT_SECONDS
 
         remaining = max(0.0, deadline - time.monotonic())
         if not receiver.poll(remaining):
