@@ -332,5 +332,6 @@ def test_contract_source_upload_rejects_invalid_unicode_with_422(tmp_path, monke
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == "contract_source_encoding_invalid"
+    assert response.json()["detail"][0]["type"] == "string_unicode"
+    assert "input" not in response.json()["detail"][0]
 
