@@ -386,3 +386,84 @@ def test_matrix_first_journal_creation_syncs_parent_and_requires_restart_on_erro
     monkeypatch.setattr(matrix_module.os, "fsync", original_fsync)
     recovered = FileStateStore(path)
     assert recovered.snapshot("contract-1")["balance:ZER:A"] == 9
+
+
+
+def test_contract_states_are_isolated_even_with_same_keys_and_event_ids(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    engine = MatrixEngine(FileStateStore(path))
+    contract = """
+    function execute(input)
+        local previous = input.state.counter or 0
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = input.event.recipient, asset = "ZER", amount_units = input.event.amount }
+            },
+            state_updates = {
+                counter = previous + input.event.amount,
+                owner = input.event.owner
+            }
+        }
+    end
+    """
+
+    alpha_first = engine.process_event(
+        "contract-alpha", "shared-event", contract,
+        {"amount": 3, "recipient": "ALPHA", "owner": "alpha"}
+    )
+    beta_first = engine.process_event(
+        "contract-beta", "shared-event", contract,
+        {"amount": 8, "recipient": "BETA", "owner": "beta"}
+    )
+
+    assert alpha_first["state"]["counter"] == 3
+    assert alpha_first["state"]["owner"] == "alpha"
+    assert beta_first["state"]["counter"] == 8
+    assert beta_first["state"]["owner"] == "beta"
+    assert "balance:ZER:BETA" not in alpha_first["state"]
+    assert "balance:ZER:ALPHA" not in beta_first["state"]
+
+    alpha_second = engine.process_event(
+        "contract-alpha", "alpha-next", contract,
+        {"amount": 2, "recipient": "ALPHA", "owner": "alpha"}
+    )
+    beta_second = engine.process_event(
+        "contract-beta", "beta-next", contract,
+        {"amount": 5, "recipient": "BETA", "owner": "beta"}
+    )
+
+    assert alpha_second["state"]["counter"] == 5
+    assert alpha_second["state"]["balance:ZER:ALPHA"] == 5
+    assert beta_second["state"]["counter"] == 13
+    assert beta_second["state"]["balance:ZER:BETA"] == 13
+
+    recovered = FileStateStore(path)
+    assert recovered.snapshot("contract-alpha") == alpha_second["state"]
+    assert recovered.snapshot("contract-beta") == beta_second["state"]
+    assert recovered.has_processed("contract-alpha", "shared-event")
+    assert recovered.has_processed("contract-beta", "shared-event")
+    assert len(recovered.payout_intents("contract-alpha")) == 2
+    assert len(recovered.payout_intents("contract-beta")) == 2
+
+
+def test_contract_cannot_overwrite_engine_owned_balance_namespace(tmp_path):
+    engine = MatrixEngine(FileStateStore(tmp_path / "journal.jsonl"))
+    bad_contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {},
+            state_updates = {
+                ["balance:ZER:VICTIM"] = 999999,
+                harmless = true
+            }
+        }
+    end
+    """
+
+    with pytest.raises(MatrixValidationError, match="matrix_state_update_invalid"):
+        engine.process_event("contract-attacker", "event-1", bad_contract, {})
+
+    assert engine.store.snapshot("contract-attacker") == {}
+    assert not engine.store.has_processed("contract-attacker", "event-1")
