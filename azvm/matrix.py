@@ -318,7 +318,9 @@ class FileStateStore:
                 if saved_result_state is not None:
                     if not isinstance(saved_result_state, dict):
                         raise RuntimeError(f"state_journal_invalid:{line_number}")
-                    _validate_json_value(saved_result_state)
+                    # The reconstructed state is already validated record by
+                    # record; compare it directly without applying a second,
+                    # cumulative per-update size limit to the full snapshot.
                     if saved_result_state != state or fingerprint is None:
                         raise RuntimeError(f"state_journal_invalid:{line_number}")
                     saved_result = {
