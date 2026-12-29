@@ -25,6 +25,18 @@ class ActiveContractExecutor:
         self.lifecycle = lifecycle
         self.sources = sources
 
+    def replay_event(
+        self,
+        contract_id: str,
+        event_id: str,
+        event: dict[str, Any],
+        *,
+        allocation_budget: dict[str, int] | None = None,
+    ) -> dict[str, Any] | None:
+        return self.engine.replay_event(
+            contract_id, event_id, event, allocation_budget=allocation_budget
+        )
+
     def process_event(
         self,
         contract_id: str,
@@ -35,7 +47,7 @@ class ActiveContractExecutor:
     ) -> dict[str, Any]:
         # A committed event must remain replayable even if its contract is
         # paused or upgraded after the original request was committed.
-        replayed = self.engine.replay_event(
+        replayed = self.replay_event(
             contract_id, event_id, event, allocation_budget=allocation_budget
         )
         if replayed is not None:
