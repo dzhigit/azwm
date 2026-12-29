@@ -1,158 +1,146 @@
-# Blockchain-first matrix state
+# AZVM: verify the current distribution against chain truth
 
-Status: architecture decision / migration gate. This document does not change the
-1-3-9 economic rules or authorize payouts.
+Status: target architecture and implementation plan. No economic rules are changed.
 
-## Decision
+## Core responsibility
 
-The ZeroChain canonical chain is the authority for confirmed Mint and matrix
-distribution facts. AZVM local files are disposable projections/caches only.
-A fresh AZVM instance must be able to reconstruct the same matrix state from
-canonical chain data. Local storage must not be an independent ledger.
+AZVM is an execution and verification engine, not a blockchain mirror,
+historical ledger, archive, or independent source of truth.
 
-The amount of mandatory local state must not grow with the number of Mints.
-The active projection may contain the current FIFO queue, per-member progress
-needed by the contract, a bounded recent-event/idempotency window, and a chain
-checkpoint. Historical facts remain on-chain.
+For each incoming Mint, AZVM must:
+1. Read the latest authoritative matrix state from ZeroChain (or a
+   chain-maintained, verifiably current state view).
+2. Calculate the distribution due for this Mint using the unchanged 1-3-9
+   rules, FIFO order, duplicate-address exclusion, and 40-payment retirement.
+3. Check the current result: the expected four-or-fewer recipients and amounts
+   must match the distribution AZVM is about to submit.
+4. Submit/record the operation with a deterministic Mint/event identifier.
+5. Verify that the resulting transaction is canonical and finalized, and that
+   its actual outputs match the expected recipients and amounts.
+6. Discard per-Mint working data. Retain no permanent local copy of the event,
+   response, payout intents, or all-time processed IDs.
 
-## What the current implementation actually does
+AZVM must not repeatedly replay or revalidate every historical Mint on every
+new Mint. Historical verification is not the job of the hot path.
 
-- `ZeroChainInsightAdapter` verifies one transparent incoming ZER output
-  (txid:vout), recipient, amount, confirmations, block and main-chain status.
-  It does not scan or decode a contract event journal.
-- `IncomingEventProcessor` routes that verified deposit to the contract.
-- `MatrixEngine` supplies `FileStateStore.snapshot()` to Lua as the state
-  source of truth.
-- `FileStateStore` replays an append-only local JSONL journal into memory and
-  retains every processed event id, event result and payout intent. This grows
-  with Mints, including on restart.
-- Matrix allocations currently create `pending_review` payout intents. AZVM
-  does not sign/broadcast them, and they are not confirmed ZeroChain
-  distributions. Therefore today's chain data cannot prove those allocations.
+## Source of truth and current state
 
-Consequently, changing the current store to a small cache before the matrix
-distribution facts are actually committed to ZeroChain would lose correctness.
-It is explicitly forbidden to silently fall back to local history when chain
-recovery fails.
+ZeroChain is authoritative for confirmed Mint/distribution facts and for the
+matrix state needed to calculate the next distribution. That current state
+must expose, directly or through a trusted chain-maintained state/index view:
+- the active FIFO queue and each active participant's paid count/level;
+- the set or registry needed to prevent an address from re-entering;
+- the Mint sequence / last committed event identifier;
+- the commitment/checkpoint and chain height/hash at which the state is valid.
 
-## Verified ZeroChain transaction-data constraint
+AZVM reads this current state once for the Mint being processed. It verifies
+that the view is on the canonical chain and sufficiently confirmed, then uses
+it as the input to the calculation. The view must be verifiably derived from
+chain facts; it is not an AZVM-owned historical database.
 
-The public ZeroChain node source at
+A local cache is optional and disposable. It may accelerate reads, but it must
+be validated against the current chain checkpoint and may never override chain
+data. On cache mismatch or stale checkpoint, discard/reload it. Do not scan the
+entire history during every Mint.
+
+## What the current implementation does wrong
+
+- `FileStateStore` replays an append-only local JSONL journal into memory.
+- It retains all processed event IDs, event results and payout intents.
+- `MatrixEngine` supplies that local snapshot to Lua as the state source.
+- This makes AZVM maintain a growing duplicate history and spend resources
+  replaying information that should be authoritative on-chain.
+- Current matrix allocations are `pending_review` intents; they are not yet
+  confirmed ZeroChain distribution transactions. The current chain adapter
+  verifies incoming deposits, not the complete matrix state or outgoing
+  distribution journal.
+
+This is the architecture to replace. Do not delete the old journal until a
+chain-backed state source and safe migration comparison exist.
+
+## One-Mint verification protocol
+
+For each Mint, use a bounded, deterministic flow:
+
+1. Identify the source deposit by its unique `txid:vout` and reject a deposit
+   already bound to a committed Mint sequence.
+2. Read the current canonical matrix state and its chain checkpoint.
+3. Execute the existing Lua rules against that state exactly once.
+4. Validate the resulting allocation: no duplicate recipients where
+   prohibited, correct FIFO order, correct amounts, correct per-recipient
+   progress, and no payout to an already completed participant.
+5. Bind the expected allocation to a deterministic event ID and submit it.
+6. Read back/verify the actual transaction outputs and canonical confirmation.
+   Only then advance the committed sequence/state.
+7. Drop transient request, response and allocation objects. Keep only a
+   bounded cache/checkpoint if operationally useful.
+
+If the write is retried, the deterministic event ID and source deposit identity
+must resolve to the same Mint, never create a second distribution. If the
+transaction is missing, conflicting, noncanonical, or not finalized, stop
+processing that Mint; do not invent a local success record.
+
+## Chain representation constraints
+
+The published ZeroChain node source
 https://github.com/zerocurrencycoin/zero defines
 `MAX_OP_RETURN_RELAY = 80` bytes and initializes
 `nMaxDatacarrierBytes` from that value in `src/script/standard.h` and
 `src/script/standard.cpp`. This is a relay/datacarrier policy limit in the
-published source, not proof that every historical block or every deployed
-node has identical policy settings. It does establish that a single ordinary
-OP_RETURN is not a place to serialize four full addresses plus all Mint
-metadata. The protocol must use transaction outputs and/or a compact
-commitment with a separately verifiable event representation; it must not
-pretend the complete matrix state fits in one memo.
+published source; deployed node versions and policy configuration must still
+be checked. A single ordinary OP_RETURN cannot hold four full addresses and
+all matrix state.
 
-The published explorer API describes address transaction pagination and
-transaction lookup, but this alone does not prove that it provides a complete,
-reorg-safe, efficiently pageable contract event stream. A direct full-node
-RPC/indexing strategy still needs to be tested against the deployed ZeroChain
-version and a real testnet transaction.
+Therefore, do not serialize the complete queue into one OP_RETURN. The chain
+state design must use a suitable on-chain state/registry or a compact event
+commitment plus a deterministic, independently verifiable chain-derived state
+view. Actual transaction outputs remain authoritative for transferred
+recipients and amounts. Metadata cannot override outputs.
 
-## Required chain event model
+## Critical distinction: no historical replay in the hot path
 
-Before production migration, define and implement a versioned, canonical
-ZeroChain event format. A confirmed Mint/distribution record must be
-unambiguously bound to:
+A full historical scan may be used:
+- once to bootstrap or rebuild a state view;
+- during an explicit audit;
+- after a detected chain reorganization or state-view integrity failure.
 
-- protocol namespace and schema version;
-- contract id and immutable contract/source version;
-- unique Mint sequence and source deposit txid:vout;
-- participant and referrer for this Mint;
-- the actual four-or-fewer distribution outputs, each bound to its exact
-  transaction output index, recipient and integer amount;
-- the prior event/checkpoint commitment, so missing, duplicated, reordered or
-  conflicting events are detectable.
+It must not run for every Mint. Normal Mint processing reads the latest
+verified state/checkpoint and checks only the current allocation and the
+resulting transaction.
 
-The transaction outputs themselves are authoritative for transferred amounts
-and recipients; metadata must not be allowed to contradict them. The format
-must fit ZeroChain's actual consensus and relay constraints. The source deposit
-and distribution transaction(s) must be linked by a deterministic protocol
-identifier. Retries must resolve to the same event, never create a second
-distribution.
+If ZeroChain cannot expose a verifiable current matrix state, this is a
+missing chain capability to solve (state registry/indexer/protocol extension),
+not a reason to silently make AZVM's ever-growing local journal authoritative.
 
-A Mint is considered committed only after the configured finality policy is
-satisfied and the event transaction is verified as canonical.
+## Required implementation changes
 
-## Rebuild and steady-state algorithm
+1. Introduce a chain-backed `MatrixStateProvider` returning the current
+   verified queue/progress/retirement state and checkpoint.
+2. Change `MatrixEngine` to consume that provider rather than treating
+   `FileStateStore.snapshot()` as truth.
+3. Keep local state storage only as a bounded disposable cache, or remove it
+   from the execution path. No all-time event IDs, result archive or payout
+   intent archive in RAM.
+4. Make event processing idempotent using the chain event identifier and
+   source `txid:vout`, not an ever-growing local set.
+5. Verify the current Mint's expected four-or-fewer outputs against the actual
+   canonical transaction, then release transient memory.
+6. Add tests proving that 1,000, 10,000 and 100,000 historical Mints do not
+   increase per-Mint local memory or trigger historical replay. Test restart
+   with an empty local cache.
+7. Preserve the current local journal read-only during migration. Cut over only
+   when the chain-backed state provider has been proven against testnet chain
+   data.
 
-1. Query the canonical chain event index from a trusted checkpoint. If no
-   checkpoint is trusted, scan from the contract's activation height.
-2. Verify chain/network, canonical block membership, finality, event schema,
-   contract version, source deposit identity and every referenced output.
-3. Replay verified events in strict sequence into a deterministic projection.
-   This reconstructs FIFO order, each participant's paid count and retirement
-   after exactly 40 payments, and the duplicate-address exclusion set.
-4. Persist only a compact checkpoint/projection plus chain tip hash/height and
-   last verified event sequence. The projection is disposable and rebuildable.
-5. For the next Mint, reconcile the checkpoint against canonical chain data,
-   calculate the next allocation, and verify the four recipients/amounts.
-6. Do not mark the Mint complete or advance the authoritative checkpoint until
-   the distribution transaction is canonical and finalized.
-7. On a reorg, missing sequence, duplicate event, conflicting output, unknown
-   schema, stale indexer or failed independent-node cross-check: freeze
-   processing and rebuild from the last agreed canonical checkpoint.
+## Safety and invariants
 
-## Storage invariants
-
-- No all-time `processed_event_ids`, payout-intent archive or full event
-  response cache in RAM.
-- No local JSONL history treated as authoritative.
-- A bounded idempotency cache is an optimization only; the chain event id and
-  sequence are authoritative.
-- Local state may be deleted at any time without losing funds, queue order,
-  participant progress or replay protection.
-- A checkpoint is accepted only with a verifiable chain commitment and
-  checkpoint schema version.
-- Queue/progress data must be bounded by the live participant set, not by the
-  total number of historical Mints. If completed-address exclusion requires
-  retaining all historical addresses, that exclusion set must be derivable
-  from chain history or maintained in an on-chain registry; it cannot be
-  discarded merely to save memory.
-
-## Migration gates
-
-### Gate A — chain capability proof
-
-- Verify transaction metadata and payload constraints against the deployed
-  ZeroChain source/version and a decoded testnet transaction.
-- Confirm direct-node RPC/indexing support for historical transactions and
-  canonical block checks; document any required txindex/indexer.
-- Demonstrate reading every matrix event and its exact output references from
-  the chain without relying on AZVM local files.
-- Confirm the chain can represent the duplicate-address and 40-payment
-  retirement invariants, either as replayable events or an on-chain registry.
-- Establish finality and independent-source/reorg handling.
-
-### Gate B — deterministic projection
-
-- Implement a read-only chain journal adapter and pure projection/replay code.
-- Add fixtures from real decoded ZeroChain testnet transactions.
-- Prove that a clean process with an empty local directory reconstructs exactly
-  the same queue, paid counters, completed set and next four recipients.
-- Test duplicate, reordered, missing, conflicting and reorged events.
-- Load-test at 1,000, 10,000 and 100,000 Mints. Mandatory local projection
-  memory must be independent of historical event count, except for the current
-  live queue/registry explicitly required by the contract.
-
-### Gate C — controlled cutover
-
-- Keep the current local journal read-only for migration comparison.
-- Compare chain-derived projection and legacy state on testnet.
-- Stop and investigate any mismatch; never auto-correct chain facts from local
-  state.
-- Only after all gates pass, switch the active executor to chain-derived state
-  and retire the local all-history journal.
-
-## Explicit non-goals
-
-- No change to 1-3-9 amounts, level thresholds, FIFO order, referral rules or
-  the 40-payment retirement rule.
-- No automatic signing or broadcasting of payouts in this migration.
-- No production deployment or secrets changes.
+- The chain is the authority; local cache can always be discarded.
+- No payout or Mint is considered committed before canonical chain
+  confirmation/finality and output verification.
+- On stale state, missing sequence, duplicate source deposit, reorg, or
+  conflicting outputs, fail closed and reconcile the current checkpoint.
+- Never fall back to a local historical journal as truth.
+- Preserve unchanged: 1-3-9 economics, FIFO ordering, referral handling,
+  duplicate-address exclusion, and exactly 40 payouts before retirement.
+- No production deployment, secret changes, or automatic payout signing in
+  this migration.
