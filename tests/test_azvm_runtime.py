@@ -244,3 +244,14 @@ def test_transfer_amount_contract_rejects_invalid_amounts():
             "valid": False,
             "error": "amount_must_be_positive_finite_number",
         }
+
+
+
+def test_raw_execute_is_disabled_without_explicit_development_flag(monkeypatch):
+    monkeypatch.delenv("AZVM_ENABLE_RAW_EXECUTE", raising=False)
+    response = client.post(
+        "/execute",
+        json={"script": "function execute(input) return true end"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "raw_execute_disabled"
