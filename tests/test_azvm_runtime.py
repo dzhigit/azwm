@@ -126,13 +126,14 @@ def test_input_size_limit_is_enforced():
 
 
 def test_non_finite_json_numbers_are_rejected_before_lua_execution():
-    for value in (float("nan"), float("inf"), float("-inf")):
+    for value in ("NaN", "Infinity", "-Infinity"):
         response = client.post(
             "/execute",
-            json={
-                "script": "function execute(input) return input.amount == input.amount end",
-                "input": {"amount": value},
-            },
+            content=(
+                '{"script":"function execute(input) return true end",'
+                f'"input":{{"amount":{value}}}}}'
+            ),
+            headers={"content-type": "application/json"},
         )
 
         assert response.status_code == 422
