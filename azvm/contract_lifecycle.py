@@ -127,7 +127,9 @@ class ContractLifecycleRegistry:
         )
         try:
             with os.fdopen(fd, "ab", closefd=False) as stream:
-                stream.write(encoded)
+                written = stream.write(encoded)
+                if written != len(encoded):
+                    raise OSError("contract_lifecycle_short_write")
                 stream.flush()
                 os.fsync(stream.fileno())
             if was_missing:
