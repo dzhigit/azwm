@@ -71,6 +71,47 @@ class ZeroChainBlockReader:
 
         return block
 
+    def get_block_by_hash(
+        self,
+        block_hash: str,
+        *,
+        min_confirmations: int = 1,
+    ) -> ScannedBlock:
+        """Fetch a ZMQ-announced block and prove it is on the active chain."""
+        if (
+            not isinstance(block_hash, str)
+            or len(block_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in block_hash)
+        ):
+            raise ValueError("zerochain_requested_block_hash_invalid")
+        if type(min_confirmations) is not int or min_confirmations < 1:
+            raise ValueError("zerochain_min_confirmations_invalid")
+
+        requested_hash = block_hash.lower()
+        payload = self._rpc_call("getblock", [requested_hash, 2])
+        try:
+            block = parse_verbose_block(payload)
+        except ZeroChainBlockParseError as exc:
+            raise ZeroChainBlockReadError(str(exc)) from exc
+
+        if block.block_hash != requested_hash:
+            raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
+        if block.confirmations < min_confirmations:
+            raise ZeroChainBlockReadError(
+                "zerochain_block_confirmations_insufficient"
+            )
+
+        canonical_hash = self._rpc_call("getblockhash", [block.height])
+        if (
+            not isinstance(canonical_hash, str)
+            or len(canonical_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+        ):
+            raise ZeroChainBlockReadError("zerochain_canonical_block_hash_invalid")
+        if canonical_hash.lower() != requested_hash:
+            raise ZeroChainBlockReadError("zerochain_block_not_canonical")
+        return block
+
     def get_blocks(
         self,
         start_height: int,
