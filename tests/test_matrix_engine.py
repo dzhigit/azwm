@@ -189,7 +189,7 @@ def test_matrix_rejects_reused_event_id_with_changed_payload(tmp_path):
     assert len(store.payout_intents("contract-1")) == 1
 
 
-def test_matrix_rejects_reused_event_id_with_changed_contract_source(tmp_path):
+def test_matrix_replays_original_result_after_contract_source_change(tmp_path):
     path = tmp_path / "journal.jsonl"
     store = FileStateStore(path)
     first_contract = """
@@ -205,7 +205,7 @@ def test_matrix_rejects_reused_event_id_with_changed_contract_source(tmp_path):
     engine = MatrixEngine(store)
     engine.process_event("contract-1", "tx-source", first_contract, {})
 
-    with pytest.raises(MatrixValidationError, match="event_id_payload_conflict"):
-        engine.process_event("contract-1", "tx-source", changed_contract, {})
+    replayed = engine.process_event("contract-1", "tx-source", changed_contract, {})
 
+    assert replayed["state"]["version"] == 1
     assert store.snapshot("contract-1")["version"] == 1
