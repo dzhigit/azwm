@@ -111,3 +111,96 @@ def test_contract_lifecycle_api_returns_not_found(tmp_path, monkeypatch):
     setup_registry(tmp_path, monkeypatch)
     response = client.get(f"/contracts/{CONTRACT_ID}/missing")
     assert response.status_code == 404
+
+
+
+def test_matrix_139_full_cycle_through_active_contract_api(tmp_path, monkeypatch):
+    setup_registry(tmp_path, monkeypatch)
+    matrix_source = (
+        __import__("pathlib").Path(__file__).parents[1]
+        / "contracts"
+        / "matrix_139.lua"
+    ).read_text(encoding="utf-8")
+
+    uploaded = client.post(
+        "/contracts/source",
+        json={"source": matrix_source},
+        headers=headers(),
+    )
+    assert uploaded.status_code == 200
+    source_sha = uploaded.json()["source_sha"]
+
+    registered = client.post(
+        "/contracts/register",
+        json={
+            "contract_id": CONTRACT_ID,
+            "version": "1.0.0",
+            "source_sha": source_sha,
+            "artifact_sha": ARTIFACT_SHA,
+        },
+        headers=headers(),
+    )
+    assert registered.status_code == 200
+
+    for status in ("VERIFYING", "APPROVED", "ACTIVE"):
+        transition = client.post(
+            f"/contracts/{CONTRACT_ID}/1.0.0/status",
+            json={"status": status},
+            headers=headers(),
+        )
+        assert transition.status_code == 200
+
+    participant_payouts = []
+    final_state = None
+    for mint_number in range(1, 42):
+        response = client.post(
+            f"/contracts/{CONTRACT_ID}/events",
+            json={
+                "event_id": f"matrix-cycle-mint-{mint_number}",
+                "event": {
+                    "amount_units": 150,
+                    "participant": "A",
+                    "referrer": f"R{mint_number}",
+                },
+                "allocation_budget": {"ZER": 150},
+            },
+            headers=headers(),
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["status"] == "processed"
+        participant_payouts.extend(
+            item["amount_units"]
+            for item in result["payout_intents"]
+            if item["recipient"] == "A"
+        )
+        final_state = result["state"]
+
+    expected = [5] + [10] * 3 + [15] * 9 + [35] * 27
+    assert participant_payouts == expected
+    assert len(participant_payouts) == 40
+    assert sum(participant_payouts) == 1115
+    assert final_state["balance:ZER:A"] == 1115
+    assert final_state["matrix_queue"] == []
+    assert final_state["completed_addresses"] == {"A": True}
+
+    # A later Mint must not re-enroll or pay the completed participant.
+    after_completion = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={
+            "event_id": "matrix-cycle-mint-42",
+            "event": {
+                "amount_units": 150,
+                "participant": "A",
+                "referrer": "R42",
+            },
+            "allocation_budget": {"ZER": 150},
+        },
+        headers=headers(),
+    )
+    assert after_completion.status_code == 200
+    later = after_completion.json()
+    assert not any(item["recipient"] == "A" for item in later["payout_intents"])
+    assert later["state"]["balance:ZER:A"] == 1115
+    assert later["state"]["matrix_queue"] == []
+    assert later["state"]["completed_addresses"] == {"A": True}
