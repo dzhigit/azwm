@@ -227,3 +227,65 @@ def test_matrix_139_full_cycle_through_active_contract_api(tmp_path, monkeypatch
     assert later["state"]["balance:ZER:A"] == 1115
     assert later["state"]["matrix_queue"] == []
     assert later["state"]["completed_addresses"] == {"A": True}
+
+
+def test_source_upload_and_registration_reject_missing_or_invalid_admin_auth(
+    tmp_path, monkeypatch
+):
+    setup_registry(tmp_path, monkeypatch)
+
+    missing = client.post("/contracts/source", json={"source": SOURCE})
+    assert missing.status_code == 401
+
+    invalid = client.post(
+        "/contracts/source",
+        json={"source": SOURCE},
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    assert invalid.status_code == 401
+
+    monkeypatch.delenv("AZVM_ADMIN_TOKEN")
+    unavailable = client.post(
+        "/contracts/source", json={"source": SOURCE}, headers=headers()
+    )
+    assert unavailable.status_code == 503
+
+
+def test_registration_requires_previously_uploaded_source(tmp_path, monkeypatch):
+    setup_registry(tmp_path, monkeypatch)
+    payload = registration_payload()
+    payload["source_sha"] = "c" * 64
+
+    response = client.post("/contracts/register", json=payload, headers=headers())
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "contract_source_not_uploaded"
+
+
+def test_inactive_contract_cannot_process_events(tmp_path, monkeypatch):
+    setup_registry(tmp_path, monkeypatch)
+    registered = client.post(
+        "/contracts/register", json=registration_payload(), headers=headers()
+    )
+    assert registered.status_code == 200
+
+    response = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={"event_id": "inactive-event", "event": {}},
+        headers=headers(),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "contract_not_active"
+
+
+def test_raw_execute_is_disabled_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("AZVM_ENABLE_RAW_EXECUTE", raising=False)
+
+    response = client.post(
+        "/execute",
+        json={"script": "function execute(input) return input end", "input": {}},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "raw_execute_disabled"

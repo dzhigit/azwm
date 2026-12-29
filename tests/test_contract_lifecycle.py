@@ -141,3 +141,22 @@ def test_lifecycle_journal_fails_closed_when_truncated(tmp_path):
     path.write_text('{"contract_id":"broken"', encoding="utf-8")
     with pytest.raises(RuntimeError, match="contract_lifecycle_truncated:1"):
         ContractLifecycleRegistry(path)
+
+
+def test_concurrent_duplicate_registration_is_serialized(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+
+    def submit(_):
+        return register(registry)
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(submit, range(24)))
+
+    assert sum(item["status"] == "registered" for item in results) == 1
+    assert sum(item["status"] == "duplicate" for item in results) == 23
+    assert len(registry.versions(contract_id="ALTYN:CONTRACT:MATRIX_139")) == 1
+
+    recovered = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    assert len(recovered.versions(contract_id="ALTYN:CONTRACT:MATRIX_139")) == 1
