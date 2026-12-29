@@ -226,3 +226,21 @@ def test_matrix_contract_rejects_invalid_completed_address_tombstone():
     )
 
     assert result == {"accepted": False}
+
+
+def test_matrix_contract_requires_exact_150_unit_mint():
+    from azvm.app import execute_lua
+
+    for amount in (0, 149, 151, 150.5, "150", True):
+        result = execute_lua(
+            CONTRACT,
+            {
+                "event": {
+                    "amount_units": amount,
+                    "participant": "A",
+                    "referrer": "R",
+                },
+                "state": {},
+            },
+        )
+        assert result == {"accepted": False}
