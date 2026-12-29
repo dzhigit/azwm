@@ -246,3 +246,25 @@ def test_concurrent_same_event_commits_exactly_once(tmp_path):
     recovered = FileStateStore(tmp_path / "journal.jsonl")
     assert recovered.snapshot("contract-1")["balance:ZER:A"] == 23
     assert len(recovered.payout_intents("contract-1")) == 1
+
+
+
+def test_matrix_recovery_fails_closed_on_truncated_journal_tail(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    valid = {
+        "contract_id": "contract-1",
+        "event_id": "tx-valid",
+        "allocations": [],
+        "state_updates": {"checkpoint": "committed"},
+        "payout_intents": [],
+        "event_fingerprint": "a" * 64,
+        "result_state": {"checkpoint": "committed"},
+        "recorded_at": 1,
+    }
+    path.write_bytes(
+        (json.dumps(valid, separators=(",", ":")) + "\\n").encode("utf-8")
+        + b'{"contract_id":"contract-1","event_id":"tx-partial"'
+    )
+
+    with pytest.raises(RuntimeError, match="state_journal_truncated:2"):
+        FileStateStore(path)
