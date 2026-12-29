@@ -31,10 +31,13 @@ class ZeroChainBlockReader:
     response/error handling. No endpoint or credentials are stored here.
     """
 
-    def __init__(self, rpc_call: RpcCall):
+    def __init__(self, rpc_call: RpcCall, *, max_blocks: int = 1_000):
         if not callable(rpc_call):
             raise TypeError("zerochain_rpc_callable_required")
+        if type(max_blocks) is not int or max_blocks < 1:
+            raise ValueError("zerochain_block_batch_limit_invalid")
         self._rpc_call = rpc_call
+        self.max_blocks = max_blocks
 
     def get_block(
         self,
@@ -74,6 +77,7 @@ class ZeroChainBlockReader:
         end_height: int,
         *,
         min_confirmations: int = 1,
+        expected_previous_hash: str | None = None,
     ) -> tuple[ScannedBlock, ...]:
         """Read a bounded canonical block range in chain order.
 
@@ -89,6 +93,14 @@ class ZeroChainBlockReader:
             raise ValueError("zerochain_block_range_invalid")
         if type(min_confirmations) is not int or min_confirmations < 1:
             raise ValueError("zerochain_min_confirmations_invalid")
+        if end_height - start_height + 1 > self.max_blocks:
+            raise ValueError("zerochain_block_batch_too_large")
+        if expected_previous_hash is not None and (
+            not isinstance(expected_previous_hash, str)
+            or len(expected_previous_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in expected_previous_hash)
+        ):
+            raise ValueError("zerochain_previous_block_hash_invalid")
 
         blocks: list[ScannedBlock] = []
         previous: ScannedBlock | None = None
@@ -98,7 +110,11 @@ class ZeroChainBlockReader:
                 raise ZeroChainBlockReadError(
                     "zerochain_block_confirmations_insufficient"
                 )
-            if previous is not None and block.previous_block_hash != previous.block_hash:
+            expected_parent = (
+                previous.block_hash if previous is not None else
+                expected_previous_hash.lower() if expected_previous_hash is not None else None
+            )
+            if expected_parent is not None and block.previous_block_hash != expected_parent:
                 raise ZeroChainBlockReadError("zerochain_block_range_disconnected")
             blocks.append(block)
             previous = block
