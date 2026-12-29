@@ -59,6 +59,12 @@ def test_active_executor_loads_source_by_sha_and_commits_event(tmp_path):
     assert result["state"]["last_event"] == "event-1"
     assert store.has_processed(CONTRACT_ID, "event-1")
 
+    registry.transition(
+        contract_id=CONTRACT_ID, version="1.0.0", status="PAUSED"
+    )
+    replayed = executor.process_event(CONTRACT_ID, "event-1", {"amount": 7})
+    assert replayed == result
+
 
 def test_active_executor_fails_closed_when_source_is_missing(tmp_path):
     executor, registry, _, _ = build_executor(tmp_path)
