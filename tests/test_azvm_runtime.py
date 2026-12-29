@@ -125,6 +125,20 @@ def test_input_size_limit_is_enforced():
     assert response.json()["detail"] == "input_too_large"
 
 
+def test_non_finite_json_numbers_are_rejected_before_lua_execution():
+    for value in (float("nan"), float("inf"), float("-inf")):
+        response = client.post(
+            "/execute",
+            json={
+                "script": "function execute(input) return input.amount == input.amount end",
+                "input": {"amount": value},
+            },
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"] == "invalid_json_number"
+
+
 def test_invalid_request_is_rejected():
     response = client.post("/execute", json={"input": {}})
 
