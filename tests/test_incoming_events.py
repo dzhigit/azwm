@@ -104,7 +104,7 @@ def test_contract_cannot_allocate_more_than_verified_incoming_amount(tmp_path):
         }
     end
     """
-    processor, engine, _ = setup_processor(tmp_path)
+    processor, engine, _ = setup_processor(tmp_path, too_much)
     with pytest.raises(IncomingEventError, match="matrix_allocation_exceeds_budget"):
         processor.process(incoming())
     assert not engine.store.has_processed("contract-A", "tx-1:out-0")
@@ -124,7 +124,7 @@ def test_contract_cannot_allocate_unfunded_asset(tmp_path):
         }
     end
     """
-    processor, _, _ = setup_processor(tmp_path)
+    processor, _, _ = setup_processor(tmp_path, wrong_asset)
     with pytest.raises(IncomingEventError, match="matrix_allocation_exceeds_budget"):
         processor.process(incoming())
 
@@ -196,3 +196,17 @@ def test_partial_chain_metadata_is_rejected(tmp_path):
     processor, _, script = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="incoming_chain_metadata_invalid"):
         processor.process(incoming(block_hash="ab" * 32))
+
+
+def test_incoming_event_cannot_execute_paused_contract(tmp_path):
+    processor, engine, _ = setup_processor(tmp_path)
+    processor.executor.lifecycle.transition(
+        contract_id="contract-A",
+        version="1.0.0",
+        status="PAUSED",
+    )
+
+    with pytest.raises(IncomingEventError, match="contract_not_active"):
+        processor.process(incoming())
+
+    assert engine.store.snapshot("contract-A") == {}
