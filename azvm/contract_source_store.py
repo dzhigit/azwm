@@ -46,16 +46,24 @@ class ContractSourceStore:
                 raise RuntimeError("contract_source_store_corrupt")
             return {"source_sha": digest, "status": "duplicate"}
 
+        write_complete = False
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(encoded)
                 stream.flush()
+                write_complete = True
                 os.fsync(stream.fileno())
-        except Exception:
+            dir_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
-                path.unlink(missing_ok=True)
+                os.fsync(dir_fd)
             finally:
-                raise
+                os.close(dir_fd)
+        except Exception:
+            # Preserve a complete file after an uncertain fsync result. A retry
+            # verifies its content hash and safely returns "duplicate".
+            if not write_complete:
+                path.unlink(missing_ok=True)
+            raise
         return {"source_sha": digest, "status": "stored"}
 
     def contains(self, source_sha: str) -> bool:
