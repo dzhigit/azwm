@@ -53,33 +53,24 @@ class ActiveContractExecutor:
         if replayed is not None:
             return replayed
 
-        active = self.lifecycle.active_version(contract_id=contract_id)
-        if active is None:
-            raise ContractExecutionError("contract_not_active")
+        # Hold the per-contract lifecycle guard from active-version lookup
+        # through durable event commit. A concurrent PAUSE/REVOKE therefore
+        # happens either before execution starts or after its commit, never in
+        # the gap between the last status check and execution.
+        with self.lifecycle.contract_guard(contract_id):
+            active = self.lifecycle.active_version(contract_id=contract_id)
+            if active is None or active.get("status") != "ACTIVE":
+                raise ContractExecutionError("contract_not_active")
 
-        if active.get("status") != "ACTIVE":
-            raise ContractExecutionError("contract_not_active")
+            try:
+                source = self.sources.get(active["source_sha"])
+            except ContractSourceError as exc:
+                raise ContractExecutionError(str(exc)) from exc
 
-        try:
-            source = self.sources.get(active["source_sha"])
-        except ContractSourceError as exc:
-            raise ContractExecutionError(str(exc)) from exc
-
-        # Re-read immediately before execution. This prevents a stale version
-        # selected before a pause/revoke from being used after the transition.
-        current = self.lifecycle.active_version(contract_id=contract_id)
-        if (
-            current is None
-            or current.get("version") != active.get("version")
-            or current.get("source_sha") != active.get("source_sha")
-            or current.get("status") != "ACTIVE"
-        ):
-            raise ContractExecutionError("contract_not_active")
-
-        return self.engine.process_event(
-            contract_id,
-            event_id,
-            source,
-            event,
-            allocation_budget=allocation_budget,
-        )
+            return self.engine.process_event(
+                contract_id,
+                event_id,
+                source,
+                event,
+                allocation_budget=allocation_budget,
+            )
