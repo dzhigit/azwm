@@ -165,9 +165,14 @@ def test_verbose_block_reader_feeds_bounded_transaction_buffer_in_chain_order():
         50: payload(50, "a", "0" * 64, 500),
         51: payload(51, "b", "a" * 64, 510),
     }
-    reader = ZeroChainBlockReader(
-        lambda method, params: blocks_by_height[params[0]]
-    )
+    def rpc(method, params):
+        if method == "getblockhash":
+            return blocks_by_height[params[0]]["hash"]
+        if method == "getblock":
+            return blocks_by_height[params[0]]
+        raise AssertionError("unexpected RPC method: " + method)
+
+    reader = ZeroChainBlockReader(rpc)
     scanned = reader.get_blocks(
         50, 51, min_confirmations=1, expected_previous_hash="0" * 64
     )
