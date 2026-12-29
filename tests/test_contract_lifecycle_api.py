@@ -1,21 +1,36 @@
+import hashlib
 import importlib
 
 from fastapi.testclient import TestClient
 
 from azvm.contract_lifecycle import ContractLifecycleRegistry
+from azvm.contract_source_store import ContractSourceStore
+from azvm.contract_executor import ActiveContractExecutor
+from azvm.matrix import FileStateStore, MatrixEngine
 
 runtime = importlib.import_module("azvm.app")
 client = TestClient(runtime.app)
 CONTRACT_ID = "ALTYN:CONTRACT:API_TEST"
-SOURCE_SHA = "a" * 40
+SOURCE = "function execute(input) return { accepted = true, allocations = {}, state_updates = {} } end"
+SOURCE_SHA = hashlib.sha256(SOURCE.encode("utf-8")).hexdigest()
 ARTIFACT_SHA = "b" * 64
 TOKEN = "test-admin-secret"
 
 
 def setup_registry(tmp_path, monkeypatch):
+    registry = ContractLifecycleRegistry(tmp_path / "contracts.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    sources.put(SOURCE)
+    monkeypatch.setattr(runtime, "contract_registry", registry)
+    monkeypatch.setattr(runtime, "contract_sources", sources)
     monkeypatch.setattr(
-        runtime, "contract_registry",
-        ContractLifecycleRegistry(tmp_path / "contracts.jsonl"),
+        runtime,
+        "contract_executor",
+        ActiveContractExecutor(
+            MatrixEngine(FileStateStore(tmp_path / "matrix.jsonl")),
+            registry,
+            sources,
+        ),
     )
     monkeypatch.setenv("AZVM_ADMIN_TOKEN", TOKEN)
 
