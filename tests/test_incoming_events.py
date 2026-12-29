@@ -198,9 +198,16 @@ def test_chain_event_id_must_bind_exact_transaction_output(tmp_path):
 
 
 def test_partial_chain_metadata_is_rejected(tmp_path):
-    processor, _, script = setup_processor(tmp_path)
+    processor, _, _ = setup_processor(tmp_path)
+    with pytest.raises(IncomingEventError, match="incoming_chain_metadata_required"):
+        processor.process(incoming(block_hash="ab" * 32, block_height=None))
+
+
+def test_malformed_chain_metadata_is_rejected(tmp_path):
+    processor, engine, _ = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="incoming_chain_metadata_invalid"):
-        processor.process(incoming(block_hash="ab" * 32))
+        processor.process(incoming(block_hash="z" * 64))
+    assert engine.store.snapshot("contract-A") == {}
 
 
 def test_incoming_event_cannot_execute_paused_contract(tmp_path):
