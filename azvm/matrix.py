@@ -163,6 +163,16 @@ def _validate_allocation_budget(
     return clean_budget
 
 
+def _snapshot_event_payload(
+    event: dict[str, Any],
+    allocation_budget: dict[str, int] | None,
+) -> tuple[dict[str, Any], dict[str, int] | None]:
+    try:
+        return copy.deepcopy(event), copy.deepcopy(allocation_budget)
+    except Exception as exc:
+        raise MatrixValidationError("event_payload_invalid") from exc
+
+
 def _event_fingerprint(
     event: dict[str, Any],
     allocation_budget: dict[str, int] | None,
@@ -550,7 +560,10 @@ class MatrixEngine:
         event_id = _validate_identifier(event_id, "event_id_invalid")
         if not isinstance(event, dict):
             raise MatrixValidationError("event_must_be_object")
-        fingerprint = _event_fingerprint(event, allocation_budget)
+        event_snapshot, budget_snapshot = _snapshot_event_payload(
+            event, allocation_budget
+        )
+        fingerprint = _event_fingerprint(event_snapshot, budget_snapshot)
         return self.store.replay(contract_id, event_id, fingerprint)
 
     def process_event(
@@ -567,25 +580,31 @@ class MatrixEngine:
         if not isinstance(event, dict):
             raise MatrixValidationError("event_must_be_object")
 
+        # Freeze caller-owned payloads before fingerprinting or waiting on locks.
+        # The digest and Lua execution must observe exactly the same event bytes.
+        event_snapshot, budget_snapshot = _snapshot_event_payload(
+            event, allocation_budget
+        )
+
         # Use the same isolated worker boundary as the HTTP runtime.
         # Direct in-process Lua execution would bypass the hard wall-time limit.
         from .app import execute_isolated
 
-        fingerprint = _event_fingerprint(event, allocation_budget)
+        fingerprint = _event_fingerprint(event_snapshot, budget_snapshot)
         with self._contract_lock(contract_id):
             replayed = self.store.replay(contract_id, event_id, fingerprint)
             if replayed is not None:
                 return replayed
 
             result = execute_isolated(script, {
-                "event": event,
+                "event": event_snapshot,
                 "event_id": event_id,
                 "state": self.store.snapshot(contract_id),
             })
             allocations, updates = self._validate_result(result)
-            if allocation_budget is not None:
-                _validate_allocation_budget(allocations, allocation_budget)
-            source_event = dict(event)
+            if budget_snapshot is not None:
+                _validate_allocation_budget(allocations, budget_snapshot)
+            source_event = dict(event_snapshot)
             if "event_id" in source_event and source_event["event_id"] != event_id:
                 raise MatrixValidationError("source_event_id_mismatch")
             source_event["event_id"] = event_id
