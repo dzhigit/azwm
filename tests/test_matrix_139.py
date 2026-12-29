@@ -118,6 +118,7 @@ def test_multiple_participants_complete_without_exceeding_matrix_budget(tmp_path
     engine = MatrixEngine(FileStateStore(journal))
     participants = ("A", "B", "C", "D", "E", "F")
     payouts = {address: [] for address in participants}
+    queue_before = []
 
     # Enroll six distinct participants, then keep processing Mints until
     # every participant has received the complete 40-payment cycle.
@@ -127,14 +128,35 @@ def test_multiple_participants_complete_without_exceeding_matrix_budget(tmp_path
 
         assert result["status"] == "processed"
         assert allocation_total(result) <= 150
-        assert result["state"]["last_mint"]["matrix_paid"] <= 135
+
+        state = result["state"]
+        last_mint = state["last_mint"]
+        processed = last_mint["processed"]
+        processed_addresses = [item["address"] for item in processed]
+
+        # FIFO: this Mint may service only a prefix of the existing queue.
+        assert processed_addresses == queue_before[: len(processed_addresses)]
+        assert len(processed_addresses) <= 4
+        assert len(processed_addresses) == len(set(processed_addresses))
+
+        matrix_paid = sum(item["amount_units"] for item in processed)
+        assert matrix_paid == last_mint["matrix_paid"]
+        assert matrix_paid <= 135
+        assert last_mint["system_retained"] == 135 - matrix_paid
 
         for item in result["payout_intents"]:
             if item["recipient"] in payouts:
                 payouts[item["recipient"]].append(item["amount_units"])
 
-        state = result["state"]
-        if len(state.get("completed_addresses", {})) == len(participants):
+        queue_after = [member["address"] for member in state["matrix_queue"]]
+        completed = state.get("completed_addresses", {})
+        assert len(queue_after) == len(set(queue_after))
+        assert not (set(queue_after) & set(completed))
+        assert all(completed.get(address) is True for address in participants
+                   if payouts[address] and len(payouts[address]) == 40)
+
+        queue_before = queue_after
+        if len(completed) == len(participants):
             break
 
     expected = [5] + [10] * 3 + [15] * 9 + [35] * 27
