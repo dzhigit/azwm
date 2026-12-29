@@ -201,6 +201,8 @@ def test_matrix_contract_rejects_invalid_queue_progress():
         {"address": "A", "level": 2, "paid": 3},
         {"address": "A", "level": True, "paid": 0},
         {"address": "A", "level": 1, "paid": False},
+        {"address": "A", "level": 1.0, "paid": 0},
+        {"address": "A", "level": 1, "paid": 0.0},
     ]
 
     for member in invalid_members:
@@ -231,7 +233,7 @@ def test_matrix_contract_rejects_invalid_completed_address_tombstone():
 def test_matrix_contract_requires_exact_150_unit_mint():
     from azvm.app import execute_lua
 
-    for amount in (0, 149, 151, 150.5, "150", True):
+    for amount in (0, 149, 151, 150.0, 150.5, "150", True):
         result = execute_lua(
             CONTRACT,
             {
