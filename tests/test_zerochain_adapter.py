@@ -224,3 +224,44 @@ def test_accepts_case_insensitive_hex_block_hashes():
         tx_id=TXID, output_index=0, expected_address=ADDRESS
     )
     assert event.block_hash == BLOCK_HASH
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "field", "value", "error"),
+    [
+        (
+            "status?q=getInfo",
+            "info",
+            {"blocks": 500_010, "testnet": False},
+            None,
+        ),
+        (
+            f"tx/{TXID}",
+            "confirmations",
+            10,
+            "zerochain_confirmations_inconsistent",
+        ),
+        (
+            f"block/{BLOCK_HASH}",
+            "confirmations",
+            10,
+            "zerochain_block_confirmations_inconsistent",
+        ),
+    ],
+)
+def test_rejects_inconsistent_confirmation_depth(endpoint, field, value, error):
+    responses = fixture_responses()
+    responses[endpoint][field] = value
+    adapter, _ = make_adapter(responses)
+
+    if error is None:
+        # A valid tip height must remain strictly above the included block.
+        responses[endpoint][field] = {"blocks": 499_999, "testnet": False}
+        expected = "zerochain_block_height_ahead_of_tip"
+    else:
+        expected = error
+
+    with pytest.raises(ZeroChainVerificationError, match=expected):
+        adapter.verify_incoming_output(
+            tx_id=TXID, output_index=0, expected_address=ADDRESS
+        )
