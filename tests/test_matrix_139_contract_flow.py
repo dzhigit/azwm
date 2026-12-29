@@ -1,4 +1,4 @@
-""""End-to-end execution of the real 1-3-9 Lua contract through AZVM."""
+"""End-to-end execution of the real 1-3-9 Lua contract through AZVM."""
 
 from pathlib import Path
 
