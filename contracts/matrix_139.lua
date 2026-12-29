@@ -10,7 +10,7 @@ local LEVELS = {
 }
 
 local function is_integer(value)
-    return type(value) == "number" and value % 1 == 0
+    return type(value) == "number" and math.type(value) == "integer"
 end
 
 local function copy_queue(queue)
