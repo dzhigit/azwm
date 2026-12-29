@@ -356,6 +356,9 @@ def test_matrix_contract_stops_at_first_unaffordable_fifo_position():
     assert result["state_updates"]["last_mint"]["matrix_paid"] == 105
     assert result["state_updates"]["last_mint"]["system_retained"] == 30
     assert result["state_updates"]["matrix_queue"] == [
+        {"address": "L4-1", "level": 4, "paid": 1},
+        {"address": "L4-2", "level": 4, "paid": 1},
+        {"address": "L4-3", "level": 4, "paid": 1},
         {"address": "L4-4", "level": 4, "paid": 0},
         {"address": "L4-5", "level": 4, "paid": 0},
         {"address": "NEW", "level": 1, "paid": 0},
