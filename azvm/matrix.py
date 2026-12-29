@@ -601,11 +601,18 @@ class MatrixEngine:
             if replayed is not None:
                 return replayed
 
-            result = execute_isolated(script, {
-                "event": event_snapshot,
-                "event_id": event_id,
-                "state": self.store.snapshot(contract_id),
-            })
+            try:
+                result = execute_isolated(script, {
+                    "event": event_snapshot,
+                    "event_id": event_id,
+                    "state": self.store.snapshot(contract_id),
+                })
+            except ValueError as exc:
+                # An oversized Lua return value is a rejected state update,
+                # not an opaque runtime crash. Preserve the matrix API error.
+                if str(exc) == "result_too_large":
+                    raise MatrixValidationError("matrix_state_update_invalid") from exc
+                raise
             allocations, updates = self._validate_result(result)
             if budget_snapshot is not None:
                 _validate_allocation_budget(allocations, budget_snapshot)
