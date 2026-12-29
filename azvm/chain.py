@@ -19,6 +19,7 @@ from .events import VerifiedIncomingEvent
 
 
 DEFAULT_INSIGHT_URL = "https://insight.zerocurrency.io/insight-api-zero/"
+MAX_INSIGHT_RESPONSE_BYTES = 1_048_576
 
 
 class ZeroChainVerificationError(RuntimeError):
@@ -33,7 +34,12 @@ def _default_get_json(url: str, timeout: float) -> dict[str, Any]:
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "AZVM/0.1"})
     try:
         with urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            raw = response.read(MAX_INSIGHT_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_INSIGHT_RESPONSE_BYTES:
+                raise ZeroChainVerificationError("zerochain_response_too_large")
+            payload = json.loads(raw.decode("utf-8"))
+    except ZeroChainVerificationError:
+        raise
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ZeroChainVerificationError("zerochain_api_unavailable") from exc
     if not isinstance(payload, dict):
