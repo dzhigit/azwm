@@ -81,6 +81,14 @@ def test_contract_lifecycle_api_registers_reads_and_transitions(tmp_path, monkey
     assert detail.status_code == 200
     assert detail.json()["status"] == "ACTIVE"
 
+    event = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={"event_id": "api-event-1", "event": {"kind": "test"}},
+        headers=headers(),
+    )
+    assert event.status_code == 200
+    assert event.json()["status"] == "processed"
+
     versions = client.get(f"/contracts/{CONTRACT_ID}/versions")
     assert versions.status_code == 200
     assert len(versions.json()["versions"]) == 1
