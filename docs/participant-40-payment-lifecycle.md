@@ -213,6 +213,7 @@ The public ZeroChain Wallet/Explorer source (`ZeroChaininfo/ZeroChainWallet`, `m
 - A live example `/api/addressinfo/{address}` response was readable and returned `addrStr`, balances, `txApperances`, and a transaction-ID list (example address only; not a project participant). This demonstrates that the public explorer has an address-to-transaction index.
 
 Operational test limitation:
+- The previously passing Lua lifecycle test used the synthetic participant `ALICE` and verified retirement after payout 40; it did not include a real ZeroChain address or real transaction IDs. It is a contract-logic test, not a live-chain audit.
 - Direct requests to the three Insight backend hosts through the available web retrieval path returned inaccessible/internal errors. The `zerochain.info` address summary endpoint worked, but it does not return complete transaction outputs or provide a cryptographic proof.
 - No participant address or source deposit outpoint was supplied in this task, so no real participant lifecycle was scanned.
 - The explorer's source shows paginated history and per-tx details, but this is still an explorer/indexer service. It is not proof that the returned transaction list is complete, current, independently verified, or reorg-safe. It must be cross-checked against an independently operated ZeroChain node before it can be used for authoritative accounting.
