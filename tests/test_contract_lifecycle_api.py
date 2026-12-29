@@ -1,6 +1,8 @@
 import hashlib
 import importlib
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from azvm.contract_lifecycle import ContractLifecycleRegistry
@@ -289,3 +291,20 @@ def test_raw_execute_is_disabled_by_default(tmp_path, monkeypatch):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "raw_execute_disabled"
+
+
+@pytest.mark.parametrize("amount", [True, 150.0, "150"])
+def test_event_api_rejects_non_integer_allocation_budget(tmp_path, monkeypatch, amount):
+    setup_registry(tmp_path, monkeypatch)
+
+    response = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={
+            "event_id": "invalid-budget",
+            "event": {},
+            "allocation_budget": {"ZER": amount},
+        },
+        headers=headers(),
+    )
+
+    assert response.status_code == 422
