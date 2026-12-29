@@ -66,3 +66,17 @@ def test_isolated_lua_execution_enforces_memory_limit():
             """,
             {},
         )
+
+
+def test_isolated_lua_execution_drains_large_worker_result():
+    result = execute_isolated(
+        """
+        function execute(input)
+            return string.rep("x", 262144)
+        end
+        """,
+        {},
+    )
+
+    assert isinstance(result, str)
+    assert len(result) == 262144
