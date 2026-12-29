@@ -7,6 +7,9 @@ from azvm.events import (
     IncomingEventProcessor,
     VerifiedIncomingEvent,
 )
+from azvm.contract_executor import ActiveContractExecutor
+from azvm.contract_lifecycle import ContractLifecycleRegistry
+from azvm.contract_source_store import ContractSourceStore
 from azvm.matrix import FileStateStore, MatrixEngine
 from azvm.registry import ContractAddressRegistry
 
@@ -34,7 +37,21 @@ def setup_processor(tmp_path, script=PAY_ALL_CONTRACT):
         address="t1contract",
     )
     engine = MatrixEngine(FileStateStore(tmp_path / "state.jsonl"))
-    return IncomingEventProcessor(registry, engine), engine, script
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    stored = sources.put(script)
+    lifecycle.register_version(
+        contract_id="contract-A",
+        version="1.0.0",
+        source_sha=stored["source_sha"],
+        artifact_sha="b" * 64,
+    )
+    for status in ("VERIFYING", "APPROVED", "ACTIVE"):
+        lifecycle.transition(
+            contract_id="contract-A", version="1.0.0", status=status
+        )
+    executor = ActiveContractExecutor(engine, lifecycle, sources)
+    return IncomingEventProcessor(registry, executor), engine, script
 
 
 def incoming(**overrides):
@@ -54,7 +71,7 @@ def incoming(**overrides):
 
 def test_verified_incoming_event_routes_to_registered_contract(tmp_path):
     processor, engine, script = setup_processor(tmp_path)
-    result = processor.process(incoming(), script=script)
+    result = processor.process(incoming())
 
     assert result["status"] == "processed"
     assert result["state"]["balance:ZER:recipient-A"] == 1500
@@ -65,13 +82,13 @@ def test_verified_incoming_event_routes_to_registered_contract(tmp_path):
 def test_incoming_event_requires_finality(tmp_path):
     processor, _, script = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="incoming_event_not_finalized"):
-        processor.process(incoming(finalized=False), script=script)
+        processor.process(incoming(finalized=False))
 
 
 def test_incoming_event_requires_registered_address(tmp_path):
     processor, _, script = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="contract_address_unknown"):
-        processor.process(incoming(to_address="t1unknown"), script=script)
+        processor.process(incoming(to_address="t1unknown"))
 
 
 def test_contract_cannot_allocate_more_than_verified_incoming_amount(tmp_path):
@@ -89,7 +106,7 @@ def test_contract_cannot_allocate_more_than_verified_incoming_amount(tmp_path):
     """
     processor, engine, _ = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="matrix_allocation_exceeds_budget"):
-        processor.process(incoming(), script=too_much)
+        processor.process(incoming())
     assert not engine.store.has_processed("contract-A", "tx-1:out-0")
     assert engine.store.snapshot("contract-A") == {}
 
@@ -109,13 +126,13 @@ def test_contract_cannot_allocate_unfunded_asset(tmp_path):
     """
     processor, _, _ = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="matrix_allocation_exceeds_budget"):
-        processor.process(incoming(), script=wrong_asset)
+        processor.process(incoming())
 
 
 def test_incoming_event_processing_is_idempotent(tmp_path):
     processor, engine, script = setup_processor(tmp_path)
-    first = processor.process(incoming(), script=script)
-    second = processor.process(incoming(), script=script)
+    first = processor.process(incoming())
+    second = processor.process(incoming())
 
     assert first["status"] == "processed"
     assert second == first
@@ -134,7 +151,7 @@ def test_source_chain_metadata_is_persisted_and_recovered(tmp_path):
         output_index=0,
     )
 
-    processor.process(event, script=script)
+    processor.process(event)
 
     record = json.loads((tmp_path / "state.jsonl").read_text().splitlines()[0])
     assert record["source_event"] == {
@@ -170,7 +187,7 @@ def test_chain_event_id_must_bind_exact_transaction_output(tmp_path):
     )
 
     with pytest.raises(IncomingEventError, match="incoming_event_id_mismatch"):
-        processor.process(event, script=script)
+        processor.process(event)
 
     assert engine.store.snapshot("contract-A") == {}
 
@@ -178,4 +195,4 @@ def test_chain_event_id_must_bind_exact_transaction_output(tmp_path):
 def test_partial_chain_metadata_is_rejected(tmp_path):
     processor, _, script = setup_processor(tmp_path)
     with pytest.raises(IncomingEventError, match="incoming_chain_metadata_invalid"):
-        processor.process(incoming(block_hash="ab" * 32), script=script)
+        processor.process(incoming(block_hash="ab" * 32))
