@@ -262,7 +262,7 @@ _state_path = os.environ.get("AZVM_MATRIX_STATE_PATH", "/tmp/azvm-matrix-state.j
 contract_registry = ContractLifecycleRegistry(_registry_path)
 contract_sources = ContractSourceStore(_source_path)
 
-from .matrix import FileStateStore, MatrixEngine
+from .matrix import FileStateStore, MatrixEngine, MatrixValidationError
 from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 matrix_engine = MatrixEngine(FileStateStore(_state_path))
@@ -311,6 +311,21 @@ def process_active_contract_event(
     input_size = len(json.dumps(request.event, ensure_ascii=False).encode("utf-8"))
     if input_size > MAX_INPUT_BYTES:
         raise HTTPException(status_code=413, detail="input_too_large")
+    try:
+        replayed = contract_executor.replay_event(
+            contract_id,
+            request.event_id,
+            request.event,
+            allocation_budget=request.allocation_budget,
+        )
+    except MatrixValidationError as exc:
+        code = str(exc)
+        status = 409 if code in {
+            "event_id_payload_conflict", "event_id_legacy_unverifiable"
+        } else 422
+        raise HTTPException(status_code=status, detail=code) from exc
+    if replayed is not None:
+        return replayed
     if not _execution_slots.acquire(blocking=False):
         raise HTTPException(
             status_code=503,
