@@ -14,8 +14,35 @@ local function is_integer(value)
 end
 
 local function copy_queue(queue)
+    if queue == nil then
+        return {}
+    end
+    if type(queue) ~= "table" then
+        return nil
+    end
+
+    local count = 0
+    local maximum = 0
+    for key, _ in pairs(queue) do
+        if not is_integer(key) or key < 1 then
+            return nil
+        end
+        count = count + 1
+        if key > maximum then
+            maximum = key
+        end
+    end
+    -- Reject sparse arrays rather than silently dropping entries via ipairs.
+    if count ~= maximum then
+        return nil
+    end
+
     local result = {}
-    for i, item in ipairs(queue or {}) do
+    for i = 1, count do
+        local item = queue[i]
+        if type(item) ~= "table" or item.completed ~= nil then
+            return nil
+        end
         result[i] = {
             address = item.address,
             level = item.level,
@@ -46,9 +73,16 @@ function execute(input)
         return { accepted = false }
     end
 
-    local queue = copy_queue(state.matrix_queue or {})
+    local queue = copy_queue(state.matrix_queue)
+    if queue == nil then
+        return { accepted = false }
+    end
+    local completed_source = state.completed_addresses or {}
+    if type(completed_source) ~= "table" then
+        return { accepted = false }
+    end
     local completed_addresses = {}
-    for address, completed in pairs(state.completed_addresses or {}) do
+    for address, completed in pairs(completed_source) do
         if type(address) ~= "string" or address == "" or completed ~= true then
             return { accepted = false }
         end
