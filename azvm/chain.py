@@ -106,6 +106,7 @@ class ZeroChainInsightAdapter:
         tx_id: str,
         output_index: int,
         expected_address: str,
+        min_confirmations: int | None = None,
     ) -> VerifiedIncomingEvent:
         tx_id = tx_id.lower() if isinstance(tx_id, str) else ""
         if len(tx_id) != 64 or any(char not in "0123456789abcdef" for char in tx_id):
@@ -113,6 +114,11 @@ class ZeroChainInsightAdapter:
         output_index = _positive_int(output_index, "zerochain_output_index_invalid", allow_zero=True)
         if not isinstance(expected_address, str) or not expected_address.strip():
             raise ZeroChainVerificationError("zerochain_address_invalid")
+        required_confirmations = (
+            self.min_confirmations if min_confirmations is None else min_confirmations
+        )
+        if type(required_confirmations) is not int or required_confirmations < 1:
+            raise ZeroChainVerificationError("zerochain_min_confirmations_invalid")
 
         sync = self._get("sync")
         if sync.get("status") != "finished":
@@ -150,7 +156,7 @@ class ZeroChainInsightAdapter:
         expected_confirmations = chain_height - block_height + 1
         if confirmations != expected_confirmations:
             raise ZeroChainVerificationError("zerochain_confirmations_inconsistent")
-        if confirmations < self.min_confirmations:
+        if confirmations < required_confirmations:
             raise ZeroChainPendingError("zerochain_confirmations_insufficient")
 
         block_hash = block_hash.lower()
