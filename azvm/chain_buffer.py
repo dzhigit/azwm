@@ -6,10 +6,14 @@ FIFO, does not persist a cursor, and is discarded on process restart.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
+import re
 
 from .chain_scan import ScannedBlock, ScannedTransaction
+
+
+_HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
 class ChainBufferError(RuntimeError):
@@ -46,29 +50,48 @@ class InMemoryTransactionBuffer:
         return self._last_block_height, self._last_block_hash
 
     def append_blocks(self, blocks: Iterable[ScannedBlock]) -> int:
-        """Atomically enqueue all transactions from a contiguous block batch.
+        """Atomically enqueue a contiguous batch without unbounded staging.
 
         The first batch may begin at any externally verified height. Later
-        batches must extend the last accepted block by exactly one. A rejected
-        batch leaves both the queue and its in-memory tip unchanged.
+        batches must extend the last accepted block by exactly one. Overflow
+        or malformed input leaves the existing queue and RAM tip unchanged.
         """
-        batch = tuple(blocks)
-        if not batch:
-            return 0
-        if any(not isinstance(block, ScannedBlock) for block in batch):
-            raise TypeError("zerochain_buffer_block_invalid")
-
         previous_height = self._last_block_height
         previous_hash = self._last_block_hash
         staged: list[BufferedTransaction] = []
 
-        for block in batch:
+        for block in blocks:
+            if not isinstance(block, ScannedBlock):
+                raise TypeError("zerochain_buffer_block_invalid")
+            if (
+                type(block.height) is not int
+                or block.height < 0
+                or type(block.confirmations) is not int
+                or block.confirmations < 1
+                or not isinstance(block.block_hash, str)
+                or not _HASH.fullmatch(block.block_hash)
+                or (
+                    block.previous_block_hash is not None
+                    and (
+                        not isinstance(block.previous_block_hash, str)
+                        or not _HASH.fullmatch(block.previous_block_hash)
+                    )
+                )
+                or not isinstance(block.transactions, tuple)
+                or not block.transactions
+                or any(not isinstance(tx, ScannedTransaction) for tx in block.transactions)
+            ):
+                raise ChainBufferError("zerochain_buffer_block_invalid")
+
             if previous_height is not None:
                 if block.height != previous_height + 1:
                     raise ChainBufferError("zerochain_buffer_height_discontinuity")
                 if block.previous_block_hash != previous_hash:
                     raise ChainBufferError("zerochain_buffer_chain_disconnected")
+
             for index, transaction in enumerate(block.transactions):
+                if len(self._items) + len(staged) >= self.max_transactions:
+                    raise ChainBufferError("zerochain_buffer_capacity_exceeded")
                 staged.append(BufferedTransaction(
                     block_height=block.height,
                     block_hash=block.block_hash,
@@ -78,12 +101,10 @@ class InMemoryTransactionBuffer:
             previous_height = block.height
             previous_hash = block.block_hash
 
-        if len(self._items) + len(staged) > self.max_transactions:
-            raise ChainBufferError("zerochain_buffer_capacity_exceeded")
-
         self._items.extend(staged)
-        self._last_block_height = previous_height
-        self._last_block_hash = previous_hash
+        if previous_height is not None:
+            self._last_block_height = previous_height
+            self._last_block_hash = previous_hash
         return len(staged)
 
     def pop_batch(self, *, max_items: int = 100) -> tuple[BufferedTransaction, ...]:
