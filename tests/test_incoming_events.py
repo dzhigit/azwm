@@ -55,15 +55,20 @@ def setup_processor(tmp_path, script=PAY_ALL_CONTRACT):
 
 
 def incoming(**overrides):
+    tx_id = "ab" * 32
     values = dict(
-        event_id="tx-1:out-0",
-        tx_id="tx-1",
+        event_id=f"{tx_id}:0",
+        tx_id=tx_id,
         chain="ZeroChain",
         network="mainnet",
         to_address="t1contract",
         asset="ZER",
         amount_units=1500,
         finalized=True,
+        block_hash="cd" * 32,
+        block_height=500_000,
+        confirmations=12,
+        output_index=0,
     )
     values.update(overrides)
     return VerifiedIncomingEvent(**values)
@@ -75,8 +80,8 @@ def test_verified_incoming_event_routes_to_registered_contract(tmp_path):
 
     assert result["status"] == "processed"
     assert result["state"]["balance:ZER:recipient-A"] == 1500
-    assert result["state"]["last_tx"] == "tx-1"
-    assert engine.store.has_processed("contract-A", "tx-1:out-0")
+    assert result["state"]["last_tx"] == "ab" * 32
+    assert engine.store.has_processed("contract-A", "ab" * 32 + ":0")
 
 
 def test_incoming_event_requires_finality(tmp_path):
@@ -107,7 +112,7 @@ def test_contract_cannot_allocate_more_than_verified_incoming_amount(tmp_path):
     processor, engine, _ = setup_processor(tmp_path, too_much)
     with pytest.raises(IncomingEventError, match="matrix_allocation_exceeds_budget"):
         processor.process(incoming())
-    assert not engine.store.has_processed("contract-A", "tx-1:out-0")
+    assert not engine.store.has_processed("contract-A", "ab" * 32 + ":0")
     assert engine.store.snapshot("contract-A") == {}
 
 
@@ -208,5 +213,20 @@ def test_incoming_event_cannot_execute_paused_contract(tmp_path):
 
     with pytest.raises(IncomingEventError, match="contract_not_active"):
         processor.process(incoming())
+
+    assert engine.store.snapshot("contract-A") == {}
+
+
+def test_incoming_event_requires_chain_metadata_even_if_marked_finalized(tmp_path):
+    processor, engine, _ = setup_processor(tmp_path)
+    event = incoming(
+        block_hash=None,
+        block_height=None,
+        confirmations=None,
+        output_index=None,
+    )
+
+    with pytest.raises(IncomingEventError, match="incoming_chain_metadata_required"):
+        processor.process(event)
 
     assert engine.store.snapshot("contract-A") == {}
