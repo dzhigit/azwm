@@ -18,6 +18,9 @@ MAX_MONEY_UNITS = (2**63) - 1
 
 _CONTRACT_MARKER = b"ALTYN:CONTRACT:"
 _OPERATION_TOKEN = re.compile(rb"^[A-Z][A-Z0-9_]{0,31}$")
+_CONTRACT_ID_TOKEN = re.compile(rb"^[A-Z0-9][A-Z0-9_-]{0,31}$")
+_SEQUENCE_TOKEN = re.compile(rb"^[0-9]{1,20}$")
+_PROTOCOL_VERSION_TOKEN = re.compile(rb"^[0-9]{1,3}$")
 
 
 def _decode_op_return(script_hex: str) -> tuple[bytes | None, bool]:
@@ -109,6 +112,35 @@ class ScannedOutput:
         return token.decode("ascii")
 
     @property
+    def contract_metadata(self) -> dict[str, str | int] | None:
+        """Parse the compact, versioned contract event envelope.
+
+        Wire form: ALTYN:CONTRACT:<OP>:<CONTRACT_ID>:<VERSION>:<SEQUENCE>.
+        Older marker-only payloads remain recognizable but have no metadata.
+        """
+        payload = self.op_return_payload
+        if payload is None or not payload.startswith(_CONTRACT_MARKER):
+            return None
+        fields = payload[len(_CONTRACT_MARKER):].split(b":")
+        if len(fields) != 4:
+            return None
+        operation, contract_id, version, sequence = fields
+        if not _OPERATION_TOKEN.fullmatch(operation):
+            return None
+        if not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
+            return None
+        if not _PROTOCOL_VERSION_TOKEN.fullmatch(version):
+            return None
+        if not _SEQUENCE_TOKEN.fullmatch(sequence):
+            return None
+        return {
+            "operation": operation.decode("ascii"),
+            "contract_id": contract_id.decode("ascii"),
+            "protocol_version": int(version),
+            "sequence": int(sequence),
+        }
+
+    @property
     def trigger_flags(self) -> frozenset[str]:
         """Cheap recognition flags only; never an authorization decision."""
         flags: set[str] = set()
@@ -124,6 +156,14 @@ class ScannedOutput:
             operation = self.contract_operation
             if operation is not None:
                 flags.add("contract_operation:" + operation)
+            metadata = self.contract_metadata
+            if metadata is not None:
+                flags.add("contract_metadata_valid")
+                flags.add("contract_id:" + str(metadata["contract_id"]))
+                flags.add("contract_protocol_version:" + str(metadata["protocol_version"]))
+                flags.add("contract_sequence")
+            else:
+                flags.add("contract_metadata_absent_or_invalid")
         return frozenset(flags)
 
 
