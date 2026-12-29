@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 from lupa import LuaMemoryError, LuaRuntime
 
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
+from .contract_source_store import ContractSourceError, ContractSourceStore
+from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 logger = logging.getLogger("azvm")
 
@@ -39,6 +41,16 @@ class ContractRegistrationRequest(BaseModel):
 class ContractTransitionRequest(BaseModel):
     status: str
     reason: str | None = Field(default=None, max_length=512)
+
+
+class ContractSourceUploadRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=MAX_SCRIPT_BYTES)
+
+
+class ContractEventRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=256)
+    event: dict[str, Any] = Field(default_factory=dict)
+    allocation_budget: dict[str, int] | None = None
 
 
 class ExecuteRequest(BaseModel):
@@ -244,7 +256,15 @@ def execute(request: ExecuteRequest):
 
 
 _registry_path = os.environ.get("AZVM_CONTRACT_REGISTRY_PATH", "/tmp/azvm-contracts-lifecycle.jsonl")
+_source_path = os.environ.get("AZVM_CONTRACT_SOURCES_PATH", "/tmp/azvm-contract-sources")
+_state_path = os.environ.get("AZVM_MATRIX_STATE_PATH", "/tmp/azvm-matrix-state.jsonl")
 contract_registry = ContractLifecycleRegistry(_registry_path)
+contract_sources = ContractSourceStore(_source_path)
+
+from .matrix import FileStateStore, MatrixEngine
+
+matrix_engine = MatrixEngine(FileStateStore(_state_path))
+contract_executor = ActiveContractExecutor(matrix_engine, contract_registry, contract_sources)
 
 
 def require_admin(authorization: str | None) -> None:
@@ -265,12 +285,80 @@ def lifecycle_http_error(exc: ContractLifecycleError) -> HTTPException:
     return HTTPException(status_code=422, detail=code)
 
 
+@app.post("/contracts/source")
+def upload_contract_source(
+    request: ContractSourceUploadRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_admin(authorization)
+    try:
+        return contract_sources.put(request.source)
+    except ContractSourceError as exc:
+        code = str(exc)
+        status = 413 if code == "contract_source_too_large" else 422
+        raise HTTPException(status_code=status, detail=code) from exc
+
+
+@app.post("/contracts/{contract_id}/events")
+def process_active_contract_event(
+    contract_id: str,
+    request: ContractEventRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_admin(authorization)
+    input_size = len(json.dumps(request.event, ensure_ascii=False).encode("utf-8"))
+    if input_size > MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="input_too_large")
+    if not _execution_slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail="runtime_busy",
+            headers={"Retry-After": "1"},
+        )
+    try:
+        return contract_executor.process_event(
+            contract_id,
+            request.event_id,
+            request.event,
+            allocation_budget=request.allocation_budget,
+        )
+    except ContractExecutionError as exc:
+        code = str(exc)
+        status = 409 if code == "contract_not_active" else 422
+        if code == "contract_source_not_found":
+            status = 503
+        raise HTTPException(status_code=status, detail=code) from exc
+    except ContractLifecycleError as exc:
+        raise lifecycle_http_error(exc) from exc
+    except Exception as exc:
+        code = str(exc)
+        if code in {
+            "matrix_event_rejected",
+            "matrix_result_invalid",
+            "matrix_allocation_invalid",
+            "matrix_recipient_invalid",
+            "matrix_asset_invalid",
+            "matrix_amount_units_invalid",
+            "matrix_state_update_invalid",
+            "matrix_allocation_budget_invalid",
+            "matrix_allocation_exceeds_budget",
+            "event_must_be_object",
+        }:
+            raise HTTPException(status_code=422, detail=code) from exc
+        logger.exception("Active contract execution failed")
+        raise HTTPException(status_code=422, detail="contract_execution_failed") from exc
+    finally:
+        _execution_slots.release()
+
+
 @app.post("/contracts/register")
 def register_contract(
     request: ContractRegistrationRequest,
     authorization: str | None = Header(default=None),
 ):
     require_admin(authorization)
+    if not contract_sources.contains(request.source_sha):
+        raise HTTPException(status_code=409, detail="contract_source_not_uploaded")
     try:
         return contract_registry.register_version(**request.model_dump())
     except ContractLifecycleError as exc:
