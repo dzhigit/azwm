@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+
+os.environ["AZVM_ENABLE_RAW_EXECUTE"] = "true"
 
 from fastapi.testclient import TestClient
 
