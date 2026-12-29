@@ -128,15 +128,28 @@ class ZeroChainInsightAdapter:
             raise ZeroChainVerificationError("zerochain_confirmations_invalid")
         block_hash = tx.get("blockhash")
         block_height = tx.get("blockheight")
-        if confirmations == 0 or not isinstance(block_hash, str) or len(block_hash) != 64:
+        if confirmations == 0 or block_hash is None:
             raise ZeroChainPendingError("zerochain_transaction_unconfirmed")
+        if (
+            not isinstance(block_hash, str)
+            or len(block_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in block_hash)
+        ):
+            raise ZeroChainVerificationError("zerochain_block_hash_invalid")
         block_height = _positive_int(block_height, "zerochain_block_height_invalid", allow_zero=True)
         if confirmations < self.min_confirmations:
             raise ZeroChainPendingError("zerochain_confirmations_insufficient")
 
         block_hash = block_hash.lower()
         block = self._get(f"block/{block_hash}")
-        if block.get("hash", "").lower() != block_hash:
+        returned_block_hash = block.get("hash")
+        if (
+            not isinstance(returned_block_hash, str)
+            or len(returned_block_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in returned_block_hash)
+        ):
+            raise ZeroChainVerificationError("zerochain_block_hash_invalid")
+        if returned_block_hash.lower() != block_hash:
             raise ZeroChainVerificationError("zerochain_block_hash_mismatch")
         if block.get("isMainChain") is not True:
             raise ZeroChainVerificationError("zerochain_block_not_main_chain")
@@ -147,7 +160,14 @@ class ZeroChainInsightAdapter:
             raise ZeroChainPendingError("zerochain_block_confirmations_insufficient")
 
         canonical = self._get(f"block-index/{block_height}")
-        if canonical.get("blockHash", "").lower() != block_hash:
+        canonical_hash = canonical.get("blockHash")
+        if (
+            not isinstance(canonical_hash, str)
+            or len(canonical_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+        ):
+            raise ZeroChainVerificationError("zerochain_block_hash_invalid")
+        if canonical_hash.lower() != block_hash:
             raise ZeroChainVerificationError("zerochain_block_not_canonical")
 
         outputs = tx.get("vout")
@@ -156,7 +176,9 @@ class ZeroChainInsightAdapter:
         output = next(
             (
                 item for index, item in enumerate(outputs)
-                if isinstance(item, dict) and item.get("n", index) == output_index
+                if isinstance(item, dict)
+                and type(item.get("n", index)) is int
+                and item.get("n", index) == output_index
             ),
             None,
         )
