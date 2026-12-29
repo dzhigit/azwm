@@ -56,6 +56,12 @@ class ZeroChainBlockReader:
             raise ZeroChainBlockReadError("zerochain_block_height_mismatch")
 
         if expected_hash is not None:
+            if (
+                not isinstance(expected_hash, str)
+                or len(expected_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in expected_hash)
+            ):
+                raise ValueError("zerochain_expected_hash_invalid")
             normalized = expected_hash.lower()
             if block.block_hash != normalized:
                 raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
