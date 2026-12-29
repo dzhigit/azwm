@@ -73,9 +73,11 @@ and only then invokes the MatrixEngine. Missing, paused, revoked, or corrupted
 source fails closed. The endpoint creates journaled state and review-only
 payout intents; it does not sign or transfer funds.
 
-The legacy `POST /execute` endpoint remains a sandbox/prototype endpoint for
-runtime tests and development. It is not the lifecycle-gated contract execution
-path and must not be exposed as a production contract-ingestion interface.
+The legacy `POST /execute` endpoint is disabled by default and returns
+`404 raw_execute_disabled`. It can be enabled only for isolated development
+and runtime tests by explicitly setting `AZVM_ENABLE_RAW_EXECUTE=true`. It is
+not the lifecycle-gated contract execution path. Production deployments should
+leave this flag unset.
 
 Container paths default to temporary local paths for development. The
 container image configures source files, lifecycle journal, and matrix state
