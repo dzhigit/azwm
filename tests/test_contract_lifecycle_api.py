@@ -89,6 +89,22 @@ def test_contract_lifecycle_api_registers_reads_and_transitions(tmp_path, monkey
     assert event.status_code == 200
     assert event.json()["status"] == "processed"
 
+    replay = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={"event_id": "api-event-1", "event": {"kind": "test"}},
+        headers=headers(),
+    )
+    assert replay.status_code == 200
+    assert replay.json() == event.json()
+
+    conflict = client.post(
+        f"/contracts/{CONTRACT_ID}/events",
+        json={"event_id": "api-event-1", "event": {"kind": "changed"}},
+        headers=headers(),
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "event_id_payload_conflict"
+
     versions = client.get(f"/contracts/{CONTRACT_ID}/versions")
     assert versions.status_code == 200
     assert len(versions.json()["versions"]) == 1
