@@ -170,3 +170,59 @@ def test_multiple_participants_complete_without_exceeding_matrix_budget(tmp_path
     assert final_state["completed_addresses"] == {
         address: True for address in participants
     }
+
+
+def test_matrix_contract_rejects_completed_address_left_in_queue():
+    from azvm.app import execute_lua
+
+    result = execute_lua(
+        CONTRACT,
+        {
+            "event": {"participant": "B", "referrer": "R"},
+            "state": {
+                "matrix_queue": [{"address": "A", "level": 4, "paid": 3}],
+                "completed_addresses": {"A": True},
+            },
+        },
+    )
+
+    assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_invalid_queue_progress():
+    from azvm.app import execute_lua
+    import pytest
+
+    invalid_members = [
+        {"address": "A", "level": 0, "paid": 0},
+        {"address": "A", "level": 5, "paid": 0},
+        {"address": "A", "level": 1, "paid": -1},
+        {"address": "A", "level": 1, "paid": 1},
+        {"address": "A", "level": 2, "paid": 3},
+        {"address": "A", "level": True, "paid": 0},
+        {"address": "A", "level": 1, "paid": False},
+    ]
+
+    for member in invalid_members:
+        result = execute_lua(
+            CONTRACT,
+            {
+                "event": {"participant": "B", "referrer": "R"},
+                "state": {"matrix_queue": [member]},
+            },
+        )
+        assert result == {"accepted": False}
+
+
+def test_matrix_contract_rejects_invalid_completed_address_tombstone():
+    from azvm.app import execute_lua
+
+    result = execute_lua(
+        CONTRACT,
+        {
+            "event": {"participant": "B", "referrer": "R"},
+            "state": {"completed_addresses": {"A": False}},
+        },
+    )
+
+    assert result == {"accepted": False}
