@@ -45,7 +45,7 @@ def test_matrix_event_is_idempotent(tmp_path):
     first = engine.process_event("contract-1", "tx-1", contract, {})
     second = engine.process_event("contract-1", "tx-1", contract, {})
     assert first["status"] == "processed"
-    assert second == {"status": "duplicate", "event_id": "tx-1"}
+    assert second == first
     assert store.snapshot("contract-1")["balance:ALT:A"] == 5
 
 
@@ -136,3 +136,76 @@ def test_matrix_does_not_commit_rejected_event(tmp_path):
     with pytest.raises(MatrixValidationError, match="matrix_event_rejected"):
         engine.process_event("contract-1", "tx-1", rejected, {})
     assert not store.has_processed("contract-1", "tx-1")
+
+
+
+def test_matrix_event_replay_returns_original_result_after_restart(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ALT", amount_units = input.event.amount_units }
+            },
+            state_updates = { last_amount = input.event.amount_units }
+        }
+    end
+    """
+    path = tmp_path / "journal.jsonl"
+    first = MatrixEngine(FileStateStore(path)).process_event(
+        "contract-1", "tx-retry", contract, {"amount_units": 17}
+    )
+
+    recovered_engine = MatrixEngine(FileStateStore(path))
+    replayed = recovered_engine.process_event(
+        "contract-1", "tx-retry", contract, {"amount_units": 17}
+    )
+
+    assert replayed == first
+    assert replayed["state"]["balance:ALT:A"] == 17
+    assert len(recovered_engine.store.payout_intents("contract-1")) == 1
+
+
+def test_matrix_rejects_reused_event_id_with_changed_payload(tmp_path):
+    contract = """
+    function execute(input)
+        return {
+            accepted = true,
+            allocations = {
+                { recipient = "A", asset = "ALT", amount_units = input.event.amount_units }
+            },
+            state_updates = {}
+        }
+    end
+    """
+    store = FileStateStore(tmp_path / "journal.jsonl")
+    engine = MatrixEngine(store)
+    engine.process_event("contract-1", "tx-collision", contract, {"amount_units": 5})
+
+    with pytest.raises(MatrixValidationError, match="event_id_payload_conflict"):
+        engine.process_event("contract-1", "tx-collision", contract, {"amount_units": 9})
+
+    assert store.snapshot("contract-1")["balance:ALT:A"] == 5
+    assert len(store.payout_intents("contract-1")) == 1
+
+
+def test_matrix_rejects_reused_event_id_with_changed_contract_source(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    store = FileStateStore(path)
+    first_contract = """
+    function execute(input)
+        return { accepted = true, allocations = {}, state_updates = { version = 1 } }
+    end
+    """
+    changed_contract = """
+    function execute(input)
+        return { accepted = true, allocations = {}, state_updates = { version = 2 } }
+    end
+    """
+    engine = MatrixEngine(store)
+    engine.process_event("contract-1", "tx-source", first_contract, {})
+
+    with pytest.raises(MatrixValidationError, match="event_id_payload_conflict"):
+        engine.process_event("contract-1", "tx-source", changed_contract, {})
+
+    assert store.snapshot("contract-1")["version"] == 1
