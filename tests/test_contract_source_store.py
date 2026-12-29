@@ -55,3 +55,23 @@ def test_source_store_keeps_published_file_after_directory_fsync_error(tmp_path,
     monkeypatch.setattr(source_module.os, "fsync", original_fsync)
     assert store.put(source) == {"source_sha": digest, "status": "duplicate"}
     assert not list(store.root.glob(".source-*"))
+
+
+def test_source_store_concurrent_same_source_publishes_one_immutable_file(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = ContractSourceStore(tmp_path / "sources")
+    source = "function execute(input) return input * 2 end"
+
+    def put(_):
+        return store.put(source)
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(put, range(24)))
+
+    digest = store.digest(source)
+    assert {item["source_sha"] for item in results} == {digest}
+    assert sum(item["status"] == "stored" for item in results) == 1
+    assert sum(item["status"] == "duplicate" for item in results) == 23
+    assert store.get(digest) == source
+    assert not list(store.root.glob(".source-*"))

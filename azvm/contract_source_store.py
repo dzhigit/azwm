@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path
 
+from .durable_fs import ensure_directory_durable, fsync_directory
+
 MAX_SOURCE_BYTES = 64 * 1024
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -23,7 +25,7 @@ class ContractSourceStore:
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        ensure_directory_durable(self.root)
 
     @staticmethod
     def digest(source: str) -> str:
@@ -59,11 +61,7 @@ class ContractSourceStore:
                     raise RuntimeError("contract_source_store_corrupt")
                 status = "duplicate"
 
-            dir_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+            fsync_directory(self.root)
         finally:
             temporary_path.unlink(missing_ok=True)
 

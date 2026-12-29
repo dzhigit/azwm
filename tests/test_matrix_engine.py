@@ -321,9 +321,19 @@ def test_matrix_commit_recovers_when_fsync_reports_error_after_append(
             event_fingerprint="c" * 64,
         )
 
-    # The live instance must not claim success after the failed commit call.
-    assert store.snapshot("contract-1") == {}
-    assert not store.has_processed("contract-1", "tx-after-append")
+    # The live instance must refuse reads and writes after an uncertain append.
+    with pytest.raises(RuntimeError, match="restart_required"):
+        store.snapshot("contract-1")
+    with pytest.raises(RuntimeError, match="restart_required"):
+        store.has_processed("contract-1", "tx-after-append")
+    with pytest.raises(RuntimeError, match="restart_required"):
+        store.commit(
+            "contract-1",
+            "tx-after-append",
+            [],
+            {},
+            event_fingerprint="c" * 64,
+        )
 
     # The journal is authoritative after restart: if the complete record
     # survived, recovery restores it and retries return the original result.
@@ -338,3 +348,41 @@ def test_matrix_commit_recovers_when_fsync_reports_error_after_append(
     assert replayed["status"] == "processed"
     assert replayed["state"]["balance:ZER:A"] == 11
     assert len(recovered.payout_intents("contract-1")) == 1
+
+
+def test_matrix_first_journal_creation_syncs_parent_and_requires_restart_on_error(
+    tmp_path, monkeypatch
+):
+    import os
+    import azvm.matrix as matrix_module
+
+    journal_dir = tmp_path / "fresh" / "state"
+    path = journal_dir / "matrix.jsonl"
+    store = FileStateStore(path)
+    original_fsync = matrix_module.os.fsync
+    calls = 0
+
+    def fail_directory_sync(fd):
+        nonlocal calls
+        original_fsync(fd)
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated state directory fsync failure")
+
+    monkeypatch.setattr(matrix_module.os, "fsync", fail_directory_sync)
+    with pytest.raises(OSError, match="directory fsync"):
+        store.commit(
+            "contract-1",
+            "tx-first",
+            [{"recipient": "A", "asset": "ZER", "amount_units": 9}],
+            {},
+            event_fingerprint="d" * 64,
+        )
+
+    assert path.is_file()
+    with pytest.raises(RuntimeError, match="restart_required"):
+        store.snapshot("contract-1")
+
+    monkeypatch.setattr(matrix_module.os, "fsync", original_fsync)
+    recovered = FileStateStore(path)
+    assert recovered.snapshot("contract-1")["balance:ZER:A"] == 9

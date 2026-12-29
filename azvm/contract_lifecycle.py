@@ -8,6 +8,8 @@ import re
 import threading
 import time
 from pathlib import Path
+
+from .durable_fs import ensure_directory_durable
 from typing import Any
 
 STATUSES = {
@@ -59,7 +61,7 @@ class ContractLifecycleRegistry:
 
     def __init__(self, journal_path: str | Path):
         self.journal_path = Path(journal_path)
-        self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory_durable(self.journal_path.parent)
         self._lock = threading.RLock()
         self._versions: dict[tuple[str, str], dict[str, Any]] = {}
         self._poisoned = False

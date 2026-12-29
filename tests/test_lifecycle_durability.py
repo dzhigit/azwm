@@ -36,3 +36,24 @@ def test_lifecycle_registry_requires_restart_after_uncertain_fsync(tmp_path, mon
     assert recovered.get(
         contract_id="ALTYN:CONTRACT:TEST", version="1.0.0"
     )["status"] == "DRAFT"
+
+
+def test_nested_store_directory_creation_fsyncs_each_parent(tmp_path, monkeypatch):
+    from azvm import durable_fs
+
+    calls = []
+    original_fsync = durable_fs.os.fsync
+
+    def track_fsync(fd):
+        original_fsync(fd)
+        calls.append(os.readlink(f"/proc/self/fd/{fd}"))
+
+    monkeypatch.setattr(durable_fs.os, "fsync", track_fsync)
+    target = tmp_path / "new-parent" / "nested" / "store"
+    durable_fs.ensure_directory_durable(target)
+
+    assert target.is_dir()
+    assert len(calls) == 3
+    assert str(tmp_path) in calls[0]
+    assert "new-parent" in calls[1]
+    assert "nested" in calls[2]
