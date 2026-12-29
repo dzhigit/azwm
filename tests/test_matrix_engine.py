@@ -763,3 +763,13 @@ def test_event_payload_is_frozen_before_waiting_for_lua_execution(tmp_path, monk
         "contract-1", "frozen-event", {"amount_units": 5}
     )
     assert replay == results[0]
+
+def test_matrix_rejects_allocation_budget_with_too_many_assets(tmp_path):
+    from azvm.matrix import _validate_allocation_budget
+
+    budget = {f"ASSET-{index}": 1 for index in range(65)}
+    with pytest.raises(
+        MatrixValidationError, match="matrix_allocation_budget_invalid"
+    ):
+        _validate_allocation_budget([], budget)
+
