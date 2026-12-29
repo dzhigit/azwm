@@ -5,17 +5,20 @@ from azvm.chain_scan import ScannedBlock, ScannedTransaction, ScannedInput, Scan
 
 
 def scanned_block(height, block_hash, previous_hash):
-    transaction = ScannedTransaction(
-        txid=f"{height:064x}",
-        inputs=(ScannedInput(None, None, True),),
-        outputs=(ScannedOutput(0, 1, "6a01ab", None),),
+    transactions = tuple(
+        ScannedTransaction(
+            txid=f"{height * 10 + index:064x}",
+            inputs=(ScannedInput(None, None, True),),
+            outputs=(ScannedOutput(0, 1, "6a01ab", None),),
+        )
+        for index in range(2)
     )
     return ScannedBlock(
         block_hash=block_hash * 64,
         height=height,
         confirmations=1,
         previous_block_hash=previous_hash,
-        transactions=(transaction, transaction),
+        transactions=transactions,
     )
 
 
@@ -62,6 +65,25 @@ def test_buffer_rejects_capacity_overflow_without_partial_enqueue():
     buffer = InMemoryTransactionBuffer(max_transactions=1)
     with pytest.raises(ChainBufferError, match="zerochain_buffer_capacity_exceeded"):
         buffer.append_blocks((first,))
+    assert len(buffer) == 0
+    assert buffer.last_block is None
+
+
+def test_buffer_stops_consuming_input_when_capacity_is_exceeded():
+    first = scanned_block(10, "a", "0" * 64)
+    consumed = []
+
+    def blocks():
+        consumed.append(1)
+        yield first
+        consumed.append(2)
+        yield scanned_block(11, "b", first.block_hash)
+        consumed.append(3)
+
+    buffer = InMemoryTransactionBuffer(max_transactions=1)
+    with pytest.raises(ChainBufferError, match="zerochain_buffer_capacity_exceeded"):
+        buffer.append_blocks(blocks())
+    assert consumed == [1]
     assert len(buffer) == 0
     assert buffer.last_block is None
 
