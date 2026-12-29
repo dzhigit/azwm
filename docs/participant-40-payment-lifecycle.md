@@ -190,6 +190,18 @@ Risks/blockers:
 9. A stale/unavailable index fails closed; no local journal fallback.
 10. Processing 1,000, 10,000 and 100,000 historical Mints does not increase AZVM per-Mint memory or require replay in the hot path.
 
+## Additional source-level transaction facts
+
+The inspected published Zero source (`zerocurrencycoin/Zero`, branch `master`) confirms:
+
+- `src/amount.h`: `CAmount` is `int64_t`; `COIN = 100000000`. Thus the code's integer amount unit is 1e-8 ZER (satoshi/zatoshi terminology in RPC fields). The exact deployed network version still needs confirmation.
+- `src/rpc/rawtransaction.cpp`: verbose transaction JSON includes each output's `n` index, `value`, `valueZat` and decoded `scriptPubKey`; transparent payout verification can bind the exact vout, integer value and script/address rather than trusting display decimals.
+- `src/script/standard.cpp`: default `nMaxDatacarrierBytes` is initialized from `MAX_OP_RETURN_RELAY`; `src/script/standard.h` declares that default as 80 bytes. Runtime configuration and deployed node version remain unverified.
+- `src/rpc/rawtransaction.cpp`: `getrawtransaction` documentation states that historical lookup requires `-txindex`, unless the transaction is in mempool or an unspent output remains in UTXO. Therefore an indexer cannot assume arbitrary historical txid lookup is available from every node.
+- `src/rpc/blockchain.cpp`: `getblockdeltas` is gated by both experimental mode and Insight explorer mode. This is not a universal RPC capability.
+
+These source facts support integer/output-level validation, but do not prove that mainnet/testnet nodes expose the required indexes or runtime flags. No dust/minimum payout threshold, deployed datacarrier setting, or current RPC configuration is inferred here.
+
 ## Required live-chain evidence before implementation
 
 The published source is not proof of the current deployed node configuration. Before selecting A or B, obtain:
