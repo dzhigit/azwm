@@ -207,6 +207,9 @@ def _lua_worker(script: str, input_data: dict[str, Any], output) -> None:
         if "instruction_limit_exceeded" in message:
             error = "instruction_limit_exceeded"
             logger.warning("AZVM Lua instruction limit exceeded")
+        elif message in {"result_too_large", "result_too_deep"}:
+            error = message
+            logger.warning("AZVM Lua result limit exceeded: %s", error)
         else:
             error = "lua_execution_failed"
             logger.exception("AZVM Lua worker execution failed")
