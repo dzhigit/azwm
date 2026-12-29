@@ -172,6 +172,15 @@ class ContractLifecycleRegistry:
                 except (ValueError, TypeError, json.JSONDecodeError, ContractLifecycleError) as exc:
                     raise RuntimeError(f"contract_lifecycle_invalid:{line_number}") from exc
 
+            active_contracts: set[str] = set()
+            for (contract_id, _), record in self._versions.items():
+                if record["status"] == "ACTIVE":
+                    if contract_id in active_contracts:
+                        raise RuntimeError(
+                            "contract_lifecycle_multiple_active_versions"
+                        )
+                    active_contracts.add(contract_id)
+
     def register_version(
         self,
         *,
