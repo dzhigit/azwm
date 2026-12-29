@@ -264,3 +264,81 @@ def test_real_matrix_contract_rejects_corrupt_queue_state_without_partial_commit
     assert journal_path.read_bytes() == journal_before
     assert store.payout_intents(CONTRACT_ID) == intents_before
     assert not store.has_processed(CONTRACT_ID, "mint-after-corruption")
+
+
+
+def test_real_matrix_contract_respects_135_budget_and_stops_at_fifo_boundary(tmp_path):
+    source = CONTRACT_PATH.read_text(encoding="utf-8")
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    store = FileStateStore(tmp_path / "matrix.jsonl")
+    executor = ActiveContractExecutor(MatrixEngine(store), lifecycle, sources)
+
+    stored = sources.put(source)
+    lifecycle.register_version(
+        contract_id=CONTRACT_ID,
+        version="1.0.0",
+        source_sha=stored["source_sha"],
+        artifact_sha="f" * 64,
+    )
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="VERIFYING")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="APPROVED")
+    lifecycle.transition(contract_id=CONTRACT_ID, version="1.0.0", status="ACTIVE")
+
+    existing = [f"L4-PARTICIPANT-{index}" for index in range(1, 5)]
+    store.commit(
+        CONTRACT_ID,
+        "seed-l4-budget-boundary",
+        [],
+        {
+            "matrix_queue": [
+                {"address": address, "level": 4, "paid": 0}
+                for address in existing
+            ],
+            "completed_addresses": {},
+            "mint_number": 0,
+            "system_retained": 0,
+            "total_minted": 0,
+            "total_referrer": 0,
+            "total_matrix_paid": 0,
+        },
+        event_fingerprint="f" * 64,
+    )
+
+    result = executor.process_event(
+        CONTRACT_ID,
+        "mint-l4-budget-boundary",
+        {
+            "amount_units": 150,
+            "participant": "NEW-L4-BOUNDARY-PARTICIPANT",
+            "referrer": "L4-BOUNDARY-REFERRER",
+        },
+        allocation_budget={"ZER": 150},
+    )
+
+    assert result["status"] == "processed"
+    allocations = result["payout_intents"]
+    assert [(item["recipient"], item["amount_units"]) for item in allocations] == [
+        ("L4-BOUNDARY-REFERRER", 15),
+        (existing[0], 35),
+        (existing[1], 35),
+        (existing[2], 35),
+    ]
+
+    state = result["state"]
+    last_mint = state["last_mint"]
+    assert [item["address"] for item in last_mint["processed"]] == existing[:3]
+    assert last_mint["matrix_paid"] == 105
+    assert last_mint["system_retained"] == 30
+    assert sum(item["amount_units"] for item in allocations) == 120
+    assert last_mint["matrix_paid"] <= 135
+    assert last_mint["matrix_paid"] + last_mint["system_retained"] == 135
+    assert state["total_minted"] == 150
+    assert state["total_referrer"] == 15
+    assert state["total_matrix_paid"] == 105
+    assert state["system_retained"] == 30
+    assert state["matrix_queue"] == [
+        {"address": existing[3], "level": 4, "paid": 0},
+        {"address": "NEW-L4-BOUNDARY-PARTICIPANT", "level": 1, "paid": 0},
+    ]
+    assert all(item["status"] == "pending_review" for item in allocations)
