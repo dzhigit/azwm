@@ -138,3 +138,62 @@ def test_contract_state_persists_across_events_and_runtime_restart(tmp_path):
     assert third["state"]["last_event"] == "state-event-3"
     assert recovered_store.snapshot(CONTRACT_ID)["counter"] == 3
     assert store.snapshot(CONTRACT_ID)["counter"] == 2
+
+
+def test_pause_waits_until_inflight_contract_event_commits(tmp_path):
+    import threading
+
+    executor, registry, sources, store = build_executor(tmp_path)
+    stored = sources.put(SOURCE)
+    activate(registry, stored["source_sha"])
+
+    execution_started = threading.Event()
+    allow_commit = threading.Event()
+    transition_finished = threading.Event()
+    original_process = executor.engine.process_event
+    execution_result = []
+    transition_result = []
+
+    def blocked_process(*args, **kwargs):
+        execution_started.set()
+        if not allow_commit.wait(timeout=5):
+            raise TimeoutError("test_commit_gate_timeout")
+        return original_process(*args, **kwargs)
+
+    executor.engine.process_event = blocked_process
+
+    def submit_event():
+        execution_result.append(
+            executor.process_event(CONTRACT_ID, "guarded-event", {"amount": 7})
+        )
+
+    def pause_contract():
+        transition_result.append(
+            registry.transition(
+                contract_id=CONTRACT_ID,
+                version="1.0.0",
+                status="PAUSED",
+            )
+        )
+        transition_finished.set()
+
+    event_thread = threading.Thread(target=submit_event)
+    event_thread.start()
+    assert execution_started.wait(timeout=5)
+
+    transition_thread = threading.Thread(target=pause_contract)
+    transition_thread.start()
+    assert not transition_finished.wait(timeout=0.1)
+
+    allow_commit.set()
+    event_thread.join(timeout=5)
+    transition_thread.join(timeout=5)
+
+    assert not event_thread.is_alive()
+    assert not transition_thread.is_alive()
+    assert execution_result[0]["status"] == "processed"
+    assert store.has_processed(CONTRACT_ID, "guarded-event")
+    assert transition_result[0]["status"] == "PAUSED"
+
+    with pytest.raises(ContractExecutionError, match="contract_not_active"):
+        executor.process_event(CONTRACT_ID, "after-pause", {"amount": 7})
