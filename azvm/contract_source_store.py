@@ -28,17 +28,24 @@ class ContractSourceStore:
         ensure_directory_durable(self.root)
 
     @staticmethod
-    def digest(source: str) -> str:
+    def _encode(source: str) -> bytes:
         if not isinstance(source, str) or not source:
             raise ContractSourceError("contract_source_invalid")
-        encoded = source.encode("utf-8")
+        try:
+            encoded = source.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ContractSourceError("contract_source_encoding_invalid") from exc
         if len(encoded) > MAX_SOURCE_BYTES:
             raise ContractSourceError("contract_source_too_large")
-        return hashlib.sha256(encoded).hexdigest()
+        return encoded
+
+    @classmethod
+    def digest(cls, source: str) -> str:
+        return hashlib.sha256(cls._encode(source)).hexdigest()
 
     def put(self, source: str) -> dict[str, str]:
-        encoded = source.encode("utf-8") if isinstance(source, str) else b""
-        digest = self.digest(source)
+        encoded = self._encode(source)
+        digest = hashlib.sha256(encoded).hexdigest()
         path = self.root / f"{digest}.lua"
         import tempfile
 
