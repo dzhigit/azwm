@@ -210,3 +210,17 @@ def test_rejects_boolean_output_index_metadata():
         adapter.verify_incoming_output(
             tx_id=TXID, output_index=0, expected_address=ADDRESS
         )
+
+
+
+def test_accepts_case_insensitive_hex_block_hashes():
+    responses = fixture_responses()
+    responses[f"tx/{TXID}"]["blockhash"] = BLOCK_HASH.upper()
+    responses[f"block/{BLOCK_HASH}"]["hash"] = BLOCK_HASH.upper()
+    responses["block-index/500000"]["blockHash"] = BLOCK_HASH.upper()
+    adapter, _ = make_adapter(responses)
+
+    event = adapter.verify_incoming_output(
+        tx_id=TXID, output_index=0, expected_address=ADDRESS
+    )
+    assert event.block_hash == BLOCK_HASH
