@@ -89,11 +89,18 @@ def test_contract_lifecycle_api_registers_reads_and_transitions(tmp_path, monkey
     assert event.status_code == 200
     assert event.json()["status"] == "processed"
 
-    replay = client.post(
-        f"/contracts/{CONTRACT_ID}/events",
-        json={"event_id": "api-event-1", "event": {"kind": "test"}},
-        headers=headers(),
-    )
+    # A committed replay must not consume or wait for a Lua execution slot.
+    assert runtime._execution_slots.acquire(blocking=False)
+    assert runtime._execution_slots.acquire(blocking=False)
+    try:
+        replay = client.post(
+            f"/contracts/{CONTRACT_ID}/events",
+            json={"event_id": "api-event-1", "event": {"kind": "test"}},
+            headers=headers(),
+        )
+    finally:
+        runtime._execution_slots.release()
+        runtime._execution_slots.release()
     assert replay.status_code == 200
     assert replay.json() == event.json()
 
