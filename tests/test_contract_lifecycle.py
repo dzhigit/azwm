@@ -196,3 +196,33 @@ def test_lifecycle_store_fails_closed_on_short_journal_write(tmp_path, monkeypat
 
     with pytest.raises(RuntimeError, match="restart_required"):
         registry.versions(contract_id="ALTYN:CONTRACT:MATRIX_139")
+
+
+def test_recovery_rejects_multiple_active_versions_for_one_contract(tmp_path):
+    import json
+
+    path = tmp_path / "contracts.jsonl"
+    records = []
+    changed_at = 1
+    for version, source_char in (("1.0.0", "a"), ("2.0.0", "c")):
+        for status in ("DRAFT", "VERIFYING", "APPROVED", "ACTIVE"):
+            records.append(
+                {
+                    "contract_id": "ALTYN:CONTRACT:MATRIX_139",
+                    "version": version,
+                    "source_sha": source_char * 40,
+                    "artifact_sha": "b" * 64,
+                    "status": status,
+                    "reason": None,
+                    "changed_at": changed_at,
+                }
+            )
+            changed_at += 1
+    path.write_text(
+        "".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records)
+    )
+
+    with pytest.raises(
+        RuntimeError, match="contract_lifecycle_multiple_active_versions"
+    ):
+        ContractLifecycleRegistry(path)
