@@ -180,3 +180,47 @@ def test_reader_rejects_batch_larger_than_configured_bound():
 def test_reader_rejects_invalid_batch_limit(max_blocks):
     with pytest.raises(ValueError, match="zerochain_block_batch_limit_invalid"):
         ZeroChainBlockReader(lambda method, params: block_payload(), max_blocks=max_blocks)
+
+
+
+def test_reader_fetches_hashblock_notification_and_checks_active_chain():
+    payload = block_payload(height=100, block_hash="aa" * 32)
+    calls = []
+
+    def rpc_call(method, params):
+        calls.append((method, params))
+        if method == "getblock":
+            return payload
+        if method == "getblockhash":
+            return "aa" * 32
+        raise AssertionError(method)
+
+    block = ZeroChainBlockReader(rpc_call).get_block_by_hash("AA" * 32)
+    assert block.height == 100
+    assert calls == [
+        ("getblock", ["aa" * 32, 2]),
+        ("getblockhash", [100]),
+    ]
+
+
+def test_reader_rejects_hashblock_notification_for_orphaned_block():
+    payload = block_payload(height=100, block_hash="aa" * 32)
+    reader = ZeroChainBlockReader(
+        lambda method, params: payload if method == "getblock" else "bb" * 32
+    )
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_block_not_canonical"
+    ):
+        reader.get_block_by_hash("aa" * 32)
+
+
+def test_reader_rejects_hashblock_below_confirmation_threshold():
+    payload = block_payload(height=100, block_hash="aa" * 32)
+    payload["confirmations"] = 1
+    reader = ZeroChainBlockReader(
+        lambda method, params: payload if method == "getblock" else "aa" * 32
+    )
+    with pytest.raises(
+        ZeroChainBlockReadError, match="zerochain_block_confirmations_insufficient"
+    ):
+        reader.get_block_by_hash("aa" * 32, min_confirmations=2)
