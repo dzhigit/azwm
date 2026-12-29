@@ -208,6 +208,10 @@ def test_real_matrix_contract_preserves_fifo_for_multiple_participants(tmp_path)
             ],
             "completed_addresses": {},
         },
+        {
+            "matrix_queue": [],
+            "completed_addresses": False,
+        },
     ],
 )
 def test_real_matrix_contract_rejects_corrupt_queue_state_without_partial_commit(
