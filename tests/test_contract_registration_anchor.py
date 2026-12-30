@@ -83,11 +83,14 @@ class FakeReader:
     def __init__(self, blocks, *, tip=11):
         self.blocks = tuple(blocks)
         self.tip = tip
+        self.fresh_block_override = None
 
     def get_confirmed_tip_height(self, *, min_confirmations):
         return self.tip
 
     def get_block_by_hash(self, block_hash, *, min_confirmations):
+        if self.fresh_block_override is not None:
+            return self.fresh_block_override
         matches = [block for block in self.blocks if block.block_hash == block_hash]
         if len(matches) != 1:
             raise RuntimeError("fake_block_not_found")
@@ -336,6 +339,30 @@ def test_rejects_spent_index_snapshot_with_lower_confirmations(tmp_path):
         verifier(_event_candidate(), policy)
 
 
+
+
+
+def test_rejects_register_block_changed_after_spent_index_authorization(tmp_path):
+    verifier, policy = setup(tmp_path)
+    original = verifier.reader.blocks[0]
+    changed_tx = ScannedTransaction(
+        txid="9" * 64,
+        inputs=original.transactions[0].inputs,
+        outputs=original.transactions[0].outputs,
+    )
+    verifier.reader.fresh_block_override = ScannedBlock(
+        block_hash=original.block_hash,
+        height=original.height,
+        confirmations=original.confirmations,
+        previous_block_hash=original.previous_block_hash,
+        transactions=(changed_tx,),
+    )
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_changed_before_authorization_complete",
+    ):
+        verifier(_event_candidate(), policy)
 
 def test_register_script_builder_round_trips_and_respects_80_byte_limit(tmp_path):
     verifier, policy = setup(tmp_path)
