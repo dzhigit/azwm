@@ -44,6 +44,16 @@ class ContractEventHistoryProvider:
         )
         self.min_confirmations = min_confirmations
 
+    def confirmed_tip_height(self) -> int:
+        """Return the latest height that meets this provider's finality floor."""
+        getter = getattr(self.reader, "get_confirmed_tip_height", None)
+        if not callable(getter):
+            raise ContractEventHistoryError("contract_event_confirmed_tip_unavailable")
+        try:
+            return getter(min_confirmations=self.min_confirmations)
+        except (ValueError, RuntimeError) as exc:
+            raise ContractEventHistoryError(str(exc)) from exc
+
     def load(
         self,
         *,
