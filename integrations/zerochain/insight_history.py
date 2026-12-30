@@ -45,7 +45,6 @@ class InsightCanonicalContractHistoryProvider:
         min_confirmations: int = 1,
         timeout: float = 20.0,
         opener: Callable[..., Any] = urlopen,
-        prevout_address_resolver: Callable[[str, int], str | None] | None = None,
     ) -> None:
         if not isinstance(insight_api_url, str) or not insight_api_url.startswith(("http://", "https://")):
             raise ValueError("zerochain_history_endpoint_invalid")
@@ -68,8 +67,6 @@ class InsightCanonicalContractHistoryProvider:
             raise ValueError("zerochain_history_timeout_invalid")
         if not callable(opener):
             raise ValueError("zerochain_history_opener_invalid")
-        if prevout_address_resolver is not None and not callable(prevout_address_resolver):
-            raise ValueError("zerochain_history_prevout_resolver_invalid")
 
         self.insight_api_url = insight_api_url.rstrip("/")
         self.addresses_by_contract_id = dict(addresses_by_contract_id)
@@ -79,7 +76,6 @@ class InsightCanonicalContractHistoryProvider:
         self.min_confirmations = min_confirmations
         self.timeout = float(timeout)
         self.opener = opener
-        self.prevout_address_resolver = prevout_address_resolver
 
     def _fetch_page(self, address: str, start: int, end: int) -> dict[str, Any]:
         query = urlencode({
@@ -214,7 +210,7 @@ class InsightCanonicalContractHistoryProvider:
             if address not in current_addresses:
                 continue
             refs = self._address_tx_refs(address)
-            history: list[dict[str, Any]] = []
+            verified_candidates: list[tuple[ScannedBlock, int, ScannedTransaction]] = []
             for txid, block_hash, height in refs:
                 if height > current_block.height:
                     continue
@@ -237,29 +233,30 @@ class InsightCanonicalContractHistoryProvider:
                     raise ZeroChainHistoryError("zerochain_history_transaction_not_in_canonical_block")
                 if height == current_block.height and tx_index >= current_index:
                     continue
+                verified_candidates.append((block, tx_index, block.transactions[tx_index]))
 
-                transaction = block.transactions[tx_index]
-                touches_contract_address = any(
+            # Build an ephemeral set of canonical outpoints paid to this exact
+            # contract address. A later indexed transaction is related to the
+            # contract only if it either pays the address itself or spends one
+            # of these verified outpoints. This proves outgoing PAYOUT linkage
+            # without trusting Insight's vin.addr fields or requiring txindex.
+            contract_outpoints = {
+                (transaction.txid, output.output_index)
+                for _, _, transaction in verified_candidates
+                for output in transaction.outputs
+                if output.address == address
+            }
+            history: list[dict[str, Any]] = []
+            for block, tx_index, transaction in verified_candidates:
+                pays_contract = any(
                     output.address == address for output in transaction.outputs
                 )
-                if not touches_contract_address:
-                    if self.prevout_address_resolver is None:
-                        raise ZeroChainHistoryError(
-                            "zerochain_history_prevout_resolver_required"
-                        )
-                    try:
-                        touches_contract_address = any(
-                            not item.coinbase
-                            and self.prevout_address_resolver(
-                                item.txid, item.output_index
-                            ) == address
-                            for item in transaction.inputs
-                        )
-                    except Exception as exc:
-                        raise ZeroChainHistoryError(
-                            "zerochain_history_prevout_lookup_failed"
-                        ) from exc
-                if not touches_contract_address:
+                spends_contract = any(
+                    not item.coinbase
+                    and (item.txid, item.output_index) in contract_outpoints
+                    for item in transaction.inputs
+                )
+                if not pays_contract and not spends_contract:
                     raise ZeroChainHistoryError(
                         "zerochain_history_transaction_not_related_to_contract_address"
                     )
