@@ -23,8 +23,6 @@ proof of live blockchain connectivity or production payment authorization.
   contract output. The incoming OP_RETURN marker is not used to select a
   contract.
 - `GET /health` — service health.
-
-- `GET /health` — service health.
 - `POST /execute` — disabled by default; available only for isolated
   development when `AZVM_ENABLE_RAW_EXECUTE=true`.
 - Authenticated contract lifecycle and event-injection endpoints are documented
