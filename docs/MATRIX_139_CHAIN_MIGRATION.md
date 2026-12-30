@@ -38,11 +38,15 @@ trusted host runtime, but the production Lua reducer has not yet been written.
   transaction IDs, then re-fetch every candidate from the Zero node and verify
   canonical block membership.
 - Confirmed history is passed to Lua as input.contract_context; it is not
-  persisted by AZVM.
+  persisted by AZVM. The context also carries the exact cutoff block hash,
+  height, and transaction index, so later transactions in the same block are
+  excluded and the boundary is auditable.
 - Unconfirmed entries and transactions later than the current transaction
   (including later transactions in the same block) are excluded.
 - The address index is only a lookup accelerator. Its completeness for the
-  registered contract addresses still requires a live check.
+  registered contract addresses still requires a live check. The context
+  labels distinguish the lookup source (Insight address index) from canonical
+  transaction verification (ZeroChain RPC).
 
 ## Evidence still required before implementing production Mint semantics
 
