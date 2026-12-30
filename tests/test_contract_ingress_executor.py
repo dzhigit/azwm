@@ -57,9 +57,11 @@ def test_executes_exact_active_source_with_address_routed_transaction(tmp_path):
         lifecycle, sources, execute_lua
     )
 
-    result = executor.execute(delivery)
+    executed_version, result = executor.execute_with_version(delivery)
 
+    assert executed_version == "1"
     assert result == {"accepted": True, "amount": 150}
+    assert executor.execute(delivery) == result
     assert observed["source"] == SOURCE
     assert observed["input"]["contract_id"] == CONTRACT_ID
     assert observed["input"]["event_id"] == f"{TXID}:0"
