@@ -2,8 +2,10 @@
 
 Status: read-only sender components and immutable local policy registry are
 implemented and the execution gate now requires sender authorization before
-a side effect. The gate also requires an injected chain-anchor verifier for the policy; no
-production EVENT effect is enabled by this prototype.
+a side effect. The gate requires a chain-anchor verifier. A concrete read-only
+`ContractRegistrationAnchorVerifier` now scans confirmed ZeroChain history for
+the unique REGISTER commitment and validates its signer inputs; no production
+EVENT effect is enabled by this prototype.
 
 ## Confirmed upstream RPC schema
 
@@ -51,10 +53,10 @@ This is a node-index view, not a separate consensus proof.
   policy for the same contract ID is rejected. In-place key rotation is
   intentionally unsupported until a chain-anchored policy activation/update
   protocol exists.
-- The policy journal is local registration metadata, not ZeroChain truth and
-  not proof that a policy was activated on-chain. Production execution must
-  compare its policy hash/version with a verified on-chain registration before
-  relying on it.
+- The policy journal is local policy data, not ZeroChain truth. The new
+  `ContractRegistrationAnchorVerifier` recomputes its canonical digest and
+  requires an exact match in the confirmed REGISTER marker before trusting its
+  signer allowlist.
 
 ## Security boundary and remaining work
 
@@ -75,10 +77,10 @@ This is a node-index view, not a separate consensus proof.
    its behavior has only unit fixtures so far. The deployed node's exact
    version, network, experimental mode and `-insightexplorer`/spent-index
    availability have not been verified against a live/test node.
-5. Before production execution, bind the policy hash/version to a verified
-   on-chain contract registration and verify that binding during every gate
-   call; the current injected verifier is an interface boundary, not yet a
-   concrete ZeroChain registration-proof implementation. Confirm the deployed node's RPC behavior and network configuration.
+5. The concrete verifier is implemented and tested with deterministic RPC
+   fixtures. It still needs validation against the deployed ZeroChain node's
+   exact RPC schema, network configuration, experimental mode and
+   `-insightexplorer`/spent-index availability before production use.
    Keep downstream effects idempotent by event ID.
 
 This prototype does not change contract economics, matrix state, or payout
