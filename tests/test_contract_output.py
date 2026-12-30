@@ -358,3 +358,60 @@ def test_incoming_route_maps_lua_timeout_to_execution_timeout(tmp_path, monkeypa
     assert response.status_code == 422
     assert response.json()["detail"] == "execution_timeout"
 
+def test_incoming_route_returns_service_error_when_approved_source_is_missing(tmp_path, monkeypatch):
+    contract_id = "MISSING_SOURCE_CONTRACT"
+    address = "ZmissingSource"
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    lifecycle.register_version(
+        contract_id=contract_id,
+        version="1",
+        source_sha="c" * 64,
+        artifact_sha="b" * 40,
+    )
+    lifecycle.transition(contract_id=contract_id, version="1", status="VERIFYING")
+    lifecycle.transition(contract_id=contract_id, version="1", status="APPROVED")
+    lifecycle.transition(contract_id=contract_id, version="1", status="ACTIVE")
+    addresses = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+    addresses.register(
+        contract_id=contract_id,
+        chain="ZeroChain",
+        network="testnet",
+        address=address,
+    )
+    monkeypatch.setattr(app_module, "contract_registry", lifecycle)
+    monkeypatch.setattr(app_module, "contract_sources", sources)
+    monkeypatch.setattr(app_module, "contract_addresses", addresses)
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress",
+        app_module.ContractTransactionIngress(
+            addresses, chain="ZeroChain", network="testnet"
+        ),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress_executor",
+        app_module.ApprovedContractTransactionExecutor(
+            lifecycle, sources, app_module.execute_lua
+        ),
+    )
+
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "2" * 64,
+            "sequence": 27,
+            "inputs": [],
+            "outputs": [{
+                "output_index": 0,
+                "amount_units": 100,
+                "script_hex": "76a914" + "55" * 20 + "88ac",
+                "address": address,
+            }],
+        },
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "contract_source_not_found"
+
