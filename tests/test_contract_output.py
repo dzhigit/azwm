@@ -85,6 +85,9 @@ end
         "address": "Zrecipient",
         "amount_units": 135,
     }
+    assert prepared["transaction_state"] == "prepared_for_zerochain"
+    assert prepared["metadata"] == "ALTYN:CONTRACT:PAYOUT:SIMPLE_CONTRACT:1:23"
+    assert not {"signature", "private_key", "broadcast", "txid"} & set(prepared)
     marker = ScannedOutput(1, 0, prepared["outputs"][1]["script_hex"], None)
     assert marker.contract_metadata == {
         "operation": "PAYOUT",
