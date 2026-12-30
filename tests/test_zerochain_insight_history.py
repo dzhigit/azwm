@@ -94,6 +94,8 @@ def test_history_provider_returns_only_prior_transactions_verified_from_canonica
     assert all(item["outputs"][0]["address"] == "Zcontract" for item in history)
     assert result["MATRIX_139"]["history_lookup"] == "zerochain_insight_address_index"
     assert result["MATRIX_139"]["transaction_verification"] == "zerochain_canonical_rpc"
+    assert result["MATRIX_139"]["through_block_hash"] == current_block.block_hash
+    assert result["MATRIX_139"]["through_transaction_index"] == 1
 
 
 def test_history_provider_fails_closed_if_address_index_points_to_noncanonical_tx():
