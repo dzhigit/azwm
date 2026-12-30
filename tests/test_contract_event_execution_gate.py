@@ -1,0 +1,158 @@
+import pytest
+
+from azvm.contract_event_execution_gate import (
+    ContractEventExecutionGate,
+    ContractEventExecutionGateError,
+)
+from azvm.contract_event_router import ContractEventCandidate
+from azvm.contract_event_verifier import VerifiedContractEvent
+
+
+CONTRACT = "MATRIX_139"
+
+
+def candidate(sequence, tx_char, *, height=None):
+    return ContractEventCandidate(
+        contract_id=CONTRACT,
+        protocol_version=1,
+        sequence=sequence,
+        operation="EVENT",
+        event_id=f"{tx_char * 64}:0",
+        txid=tx_char * 64,
+        output_index=0,
+        recipient="Zcontract",
+        amount_units=150,
+        chain="ZeroChain",
+        network="testnet",
+        block_height=height if height is not None else 10 + sequence - 1,
+        block_hash=f"{(height if height is not None else 10 + sequence - 1):064x}",
+        transaction_index=0,
+    )
+
+
+class FakeVerifier:
+    def __init__(self, error=None):
+        self.error = error
+        self.calls = []
+
+    def verify(self, item):
+        self.calls.append(item)
+        if self.error:
+            raise self.error
+        return VerifiedContractEvent(item, confirmations=4)
+
+
+class FakeHistory:
+    def __init__(self, events, verification_error=None):
+        self.events = tuple(events)
+        self.verifier = FakeVerifier(verification_error)
+        self.calls = []
+
+    def load(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.events
+
+
+def verified(item):
+    return VerifiedContractEvent(item, confirmations=4)
+
+
+def test_runs_effect_after_history_sequence_and_final_verification():
+    first = candidate(1, "a")
+    history = FakeHistory([verified(first)])
+    gate = ContractEventExecutionGate(history)
+    calls = []
+
+    result = gate.run_if_authorized(
+        first,
+        start_height=10,
+        end_height=10,
+        expected_previous_hash="0" * 64,
+        effect=lambda event: calls.append(event.candidate.event_id) or "committed",
+    )
+
+    assert result == "committed"
+    assert calls == [first.event_id]
+    assert len(history.verifier.calls) == 1
+    assert history.calls == [{
+        "contract_id": CONTRACT,
+        "start_height": 10,
+        "end_height": 10,
+        "expected_previous_hash": "0" * 64,
+    }]
+
+
+def test_does_not_run_effect_when_candidate_is_not_current_chain_tip():
+    first = candidate(1, "a")
+    second = candidate(2, "b")
+    history = FakeHistory([verified(first), verified(second)])
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="not_chain_tip"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            first,
+            start_height=10,
+            end_height=11,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert calls == []
+    assert history.verifier.calls == []
+
+
+def test_does_not_run_effect_when_candidate_is_not_in_rebuilt_history():
+    item = candidate(1, "a")
+    other = candidate(1, "b")
+    history = FakeHistory([verified(other)])
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="not_in_canonical_history"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert calls == []
+
+
+def test_final_reorg_check_blocks_effect():
+    item = candidate(1, "a")
+    history = FakeHistory(
+        [verified(item)],
+        verification_error=ValueError("zerochain_block_not_canonical"),
+    )
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="not_canonical"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert len(history.verifier.calls) == 1
+    assert calls == []
+
+
+def test_sequence_gap_blocks_effect():
+    second = candidate(2, "b")
+    history = FakeHistory([verified(second)])
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="chain_history_gap"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            second,
+            start_height=10,
+            end_height=11,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert calls == []
+    assert history.verifier.calls == []
