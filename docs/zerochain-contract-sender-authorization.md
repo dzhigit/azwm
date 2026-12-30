@@ -1,115 +1,96 @@
-# Contract EVENT sender authorization gap
+# Contract EVENT sender authorization
 
-Status: design finding only. No sender authorization is implemented by the
-current event router, verifier, sequence guard, or execution gate.
+Status: implemented as a fail-closed, read-only authorization path. It is
+covered by automated fixtures, but has not yet been validated against a live
+ZeroChain testnet/deployed node. No transaction signing, broadcasting, Lua
+execution, MatrixEngine mutation, or payout is enabled by this work.
 
-## What the current pipeline proves
+## What is implemented
 
-The current read-only path establishes that:
+The execution gate requires all four dependencies together:
+- `ContractEventSenderAuthorizer`;
+- `ContractSignerPolicyRegistry`;
+- `ZeroChainInsightDeltasReader`;
+- a chain-backed `ContractRegistrationAnchorVerifier` (or equivalent
+  policy-anchor verifier).
 
-- a verbose block was read from the configured ZeroChain RPC;
-- the block and transaction are in the canonical confirmed range checked by
-  the reader/verifier;
-- the transaction contains one well-formed versioned
-  `ALTYN:CONTRACT:EVENT:...` marker;
-- the transaction contains exactly one output to an address registered for
-  the contract;
-- the exact output amount/index, event identity (`txid:vout`), and per-contract
-  sequence satisfy the current checks.
+If any dependency is missing, the gate refuses the effect. It resolves the
+immutable policy for the exact contract/chain/network, verifies that the
+policy digest is anchored by a unique earlier `REGISTER` transaction, and
+then authorizes the EVENT sender before allowing the synchronous callback.
 
-It does **not** establish that the transaction was issued by an address
-authorized to invoke that contract. A valid OP_RETURN marker and a payment to
-a registered contract address are not authorization.
+The signer policy is versioned and currently supports only
+`ALL_INPUTS_P2PKH_ALLOWLIST`. The canonical policy digest commits to schema,
+contract ID, chain, network, policy version, mode, and the sorted signer
+addresses. The REGISTER OP_RETURN carries the raw 32-byte SHA-256 digest after
+the compact ASCII envelope; the complete script is checked against the
+80-byte standard relay-policy limit.
 
-## What the current data model does not provide
+## How sender authorization is bound
 
-- `ScannedInput` retains only previous `txid`, previous `vout`, and the
-  coinbase flag. The parser currently discards any input script/signature data
-  returned by the node.
-- `ContractAddressRegistry` stores a contract ID, chain, network, address,
-  and optional opaque `signer_ref`. The meaning of `signer_ref` is not defined
-  as a ZeroChain address or a signer policy and must not be silently treated
-  as one.
-- The event router does not inspect transaction inputs or resolve their
-  previous outputs.
+1. The EVENT candidate is already tied to its exact confirmed canonical block,
+   transaction index, marker, contract output, amount, and sequence.
+2. `getblockdeltas` is read for that block. Its block hash/height and
+   confirmation count are checked against the canonical block reader.
+3. The spent-index transaction is matched by exact txid and transaction index.
+4. Every input is matched in order to the scanned transaction's exact
+   previous txid/vout and input index. Duplicate or missing inputs fail.
+5. Each resolved prevout address must classify as a supported transparent
+   P2PKH address and must be in the registered allowlist. Every input must
+   satisfy the policy; a single unknown, unauthorized, shielded, or unsupported
+   input rejects the transaction.
+6. The REGISTER verifier independently rebuilds the canonical history range,
+   requires one earlier REGISTER for this contract, checks the exact registered
+   contract output, verifies all REGISTER inputs against the committed policy,
+   and re-fetches the exact REGISTER block after spent-index authorization.
+7. The execution gate performs fresh EVENT verification after sender
+   authorization, rechecks REGISTER, verifies EVENT again to catch same-height
+   reorgs, and checks the confirmed tip before invoking a synchronous effect.
 
-The address currently registered in the router is the contract payment/output
-address. It must not automatically be treated as the authorized wallet signer.
+The final chain read and an external callback cannot be made atomic with chain
+consensus. Any downstream effect must therefore be idempotent by event ID.
+The gate narrows the race window; it does not eliminate a reorg occurring
+after the final RPC read.
 
-## Candidate transparent-input verification model
+## What this does and does not prove
 
-A future implementation may support a deliberately narrow initial policy:
+The spent-index address is a prevout ownership candidate, not an independent
+cryptographic signature verification performed by AZVM. The trust basis is
+the ZeroChain node's consensus validation of the confirmed spend, exact
+prevout/input binding, supported script classification, and the chain-anchored
+signer policy. The contract's deposit/output address remains distinct from
+the authorized signer identity.
 
-1. Contract registration explicitly records an authorized transparent
-   ZeroChain signer address (or a versioned signer policy), separately from
-   the contract's deposit/output address.
-2. For every non-coinbase input, resolve the referenced previous output
-   (`prev_txid:prev_vout`) from trusted canonical chain data.
-3. Parse only explicitly supported transparent script types and derive the
-   spending authority address from the previous output's locking script and
-   the corresponding input witness/script data as required by that script
-   type.
-4. Require the resolved signer set to satisfy the contract's explicit policy.
-   The first version should reject mixed/ambiguous/multi-party inputs unless
-   the policy explicitly defines them.
-5. Bind the verified signer result to the exact txid and canonical block
-   identity; fail closed on missing prevouts, unsupported scripts, stale
-   prevout data, or inconsistent node responses.
+A local policy file alone is not authoritative. Its digest must match the
+confirmed REGISTER marker and the registration transaction must satisfy the
+same signer authorization policy. Policy changes are immutable in-place in
+version 1; changing authority requires a new contract identity until an
+on-chain policy-rotation operation is specified and verified.
 
-The node's consensus validation proves that inputs satisfy their locking
-scripts. AZVM still has to map those spending authorities to the contract's
-separately registered authorization policy.
+## Operational limitations
 
-## RPC and script-format blockers to resolve first
+- `getblockdeltas` requires the relevant ZeroChain experimental/Insight and
+  spent-index facilities. Their availability and sync status on the actual
+  target node have not been demonstrated.
+- Historical prevout resolution depends on node/index configuration; source
+  inspection is not proof that deployed RPC flags are enabled.
+- P2SH, multisig, shielded, coinbase, unknown, mixed, incomplete, or ambiguous
+  input forms are intentionally rejected by this first policy.
+- The current registration verifier supports one chain-anchored contract
+  payment address per contract identity.
+- Automated tests use controlled fixtures. They do not constitute a live
+  ZeroChain RPC test, an audit, or proof of production readiness.
 
-- The current Zero source's `getblock <height> 2` path calls `TxToJSON`, which
-  includes each transparent input's `scriptSig.hex` as well as its prevout
-  outpoint. AZVM's current `ScannedInput` parser discards that scriptSig, so
-  the data is available from the RPC but not yet retained by our scanner.
-- `TxToJSON` does not include the previous output's locking script. The
-  verbose `getrawtransaction <txid> 1` path uses `TxToJSONExpanded`; that
-  serializer adds input address/value when `spentindex` is enabled. However,
-  historical lookup of a spent previous transaction may require `txindex`;
-  the RPC help explicitly says `getrawtransaction` is not guaranteed without
-  `-txindex`. The current `getblock 2` path does not use the expanded
-  serializer. Do not assume either index is enabled on the deployed node.
-- A block-scanning alternative may reconstruct prevout ownership by building
-  a temporary UTXO view from earlier canonical blocks, but that is a separate
-  bounded/rebuildable index design and must handle spends, reorgs, and pruning.
-- P2PKH, P2SH, multisig, and any shielded input forms have different ownership
-  semantics. No support is assumed for P2SH, multisig, or shielded inputs.
-- The source-level RPC behavior is now confirmed against the public
-  `zerocurrencycoin/Zero` master source: `blockchain.cpp` routes verbosity 2
-  through `blockToJSON(..., true)`, which calls `TxToJSON`; `rawtransaction.cpp`
-  shows `TxToJSON` serializing `vin[].scriptSig.hex`, and the verbose
-  `getrawtransaction` implementation calling `TxToJSONExpanded`, which adds
-  spent-index input address/value fields when available.
-- The upstream `qa/rpc-tests/spentindex.py` test starts nodes with both
-  `-txindex` and `-insightexplorer`; its comments state that
-  `-insightexplorer` enables `spentindex`. It verifies that verbose
-  `getrawtransaction` exposes the input `address` and value, and that
-  `getspentinfo({txid,index})` returns the spending txid, input index, and
-  spending block height. `getspentinfo` identifies the spender but does not
-  itself return the signer address.
-- The exact deployed ZeroChain node version, enabled `txindex`/`insightexplorer`
-  settings, and live/test RPC response have not yet been demonstrated in this
-  project. Source and upstream QA inspection are not a live-node test.
+## Remaining work
 
-## Safe implementation order
+1. Validate `getblockdeltas`, canonical block reads, and prevout address data
+   against an actual ZeroChain testnet node with known configuration.
+2. Verify the node's index completeness and behavior during reorg/reindex.
+3. Exercise the complete REGISTER-to-EVENT gate against real canonical testnet
+   transactions, including unsupported-input and reorg cases.
+4. Keep all effects read-only/review-only until that integration is proven.
 
-1. Inspect the exact ZeroChain source/version and RPC serialization for
-   `getblock 2`, `getrawtransaction`, and supported transparent script types.
-2. Confirm whether the target node has `txindex`, whether previous transactions
-   remain available, and whether the RPC can return the required prevout data.
-3. Specify the initial supported signer policy and script types in writing.
-4. Add a read-only prevout resolver interface with strict validation and fake
-   fixtures for every supported and rejected script type.
-5. Extend the event candidate/verification path to require an explicit
-   authorization decision before the execution gate can invoke an effect.
-6. Test unknown signer, wrong signer, mixed inputs, missing prevout, unsupported
-   script, duplicate inputs, and reorg between prevout resolution and final
-   authorization.
-
-Until these steps are complete, contract EVENT execution must remain blocked
-from any real side effect. This design gap does not change the 1–3–9 economics
-or make OP_RETURN an authority signal.
+This authorization work does not change FIFO, referral handling, the 1–3–9
+amounts, or the 40-confirmed-payout retirement rule. It does not make an
+OP_RETURN marker an authority signal: the marker is only a discovery and
+commitment aid.
