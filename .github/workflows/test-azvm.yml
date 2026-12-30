@@ -8,6 +8,7 @@ on:
       - "azvm/**"
       - "contracts/**"
       - "tests/**"
+      - "integrations/zerochain/**"
       - "Dockerfile.azvm"
       - ".github/workflows/test-azvm.yml"
   pull_request:
@@ -17,6 +18,7 @@ on:
       - "azvm/**"
       - "contracts/**"
       - "tests/**"
+      - "integrations/zerochain/**"
       - "Dockerfile.azvm"
       - ".github/workflows/test-azvm.yml"
   workflow_dispatch:
