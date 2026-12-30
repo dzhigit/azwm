@@ -17,6 +17,7 @@ from .contract_event_authorization import (
     ContractEventSenderAuthorizationError,
 )
 from .contract_event_router import ContractEventCandidate
+from .contract_transaction import extract_contract_transaction
 from .insight_deltas_reader import (
     ZeroChainInsightDeltasReader,
     ZeroChainInsightDeltasError,
@@ -230,17 +231,19 @@ class ContractRegistrationAnchorVerifier:
                     )
                 scanned_block_hashes.append((block.height, block.block_hash.lower()))
                 for transaction_index, transaction in enumerate(block.transactions):
-                    markers = [
-                        output for output in transaction.outputs
-                        if output.has_contract_marker
-                    ]
-                    register_markers = [
-                        output for output in markers
-                        if output.contract_operation == "REGISTER"
-                    ]
-                    if not register_markers:
+                    try:
+                        parsed = extract_contract_transaction(
+                            transaction, contract_id=candidate.contract_id
+                        )
+                    except ValueError as exc:
+                        raise ContractRegistrationAnchorError(str(exc)) from exc
+                    if parsed is None or parsed.operation != "REGISTER":
                         continue
-                    if len(markers) != 1 or len(register_markers) != 1:
+                    register_markers = [
+                        output for output in transaction.outputs
+                        if output.output_index == parsed.marker_output_index
+                    ]
+                    if len(register_markers) != 1:
                         raise ContractRegistrationAnchorError(
                             "contract_registration_marker_ambiguous"
                         )
@@ -249,8 +252,6 @@ class ContractRegistrationAnchorVerifier:
                         raise ContractRegistrationAnchorError(
                             "contract_registration_metadata_invalid"
                         )
-                    if metadata["contract_id"] != candidate.contract_id:
-                        continue
                     registrations.append((block, transaction, transaction_index, metadata))
                 expected_parent = block.block_hash
             scan_height = chunk_end + 1
