@@ -125,13 +125,21 @@ class InsightCanonicalContractHistoryProvider:
                 txid = item.get("txid")
                 block_hash = item.get("blockhash")
                 height = item.get("blockheight")
+                confirmations = item.get("confirmations")
+                if not isinstance(txid, str) or not _TXID.fullmatch(txid):
+                    raise ZeroChainHistoryError("zerochain_history_transaction_ref_invalid")
+                # Insight address history may include mempool entries. They
+                # are intentionally excluded: contract state is confirmed-only.
+                if type(height) is int and height == -1:
+                    continue
+                if type(confirmations) is int and confirmations == 0:
+                    continue
                 if (
-                    not isinstance(txid, str)
-                    or not _TXID.fullmatch(txid)
-                    or not isinstance(block_hash, str)
+                    not isinstance(block_hash, str)
                     or not _TXID.fullmatch(block_hash)
                     or type(height) is not int
                     or height < 0
+                    or (confirmations is not None and (type(confirmations) is not int or confirmations < 1))
                 ):
                     raise ZeroChainHistoryError("zerochain_history_transaction_ref_invalid")
                 normalized_txid = txid.lower()
@@ -144,8 +152,9 @@ class InsightCanonicalContractHistoryProvider:
                 raise ZeroChainHistoryError("zerochain_history_page_size_invalid")
             start += len(items)
 
-        if total is not None and len(refs) != total:
-            raise ZeroChainHistoryError("zerochain_history_total_mismatch")
+        # The page offsets count every address appearance, including any
+        # unconfirmed entries skipped above; refs intentionally contain only
+        # confirmed canonical candidates.
         return refs
 
     @staticmethod
@@ -196,7 +205,10 @@ class InsightCanonicalContractHistoryProvider:
 
         canonical_blocks: dict[str, ScannedBlock] = {}
         result: dict[str, dict[str, Any]] = {}
+        current_addresses = {output.address for output in current_transaction.outputs if output.address}
         for contract_id, address in self.addresses_by_contract_id.items():
+            if address not in current_addresses:
+                continue
             refs = self._address_tx_refs(address)
             history: list[dict[str, Any]] = []
             for txid, block_hash, height in refs:
