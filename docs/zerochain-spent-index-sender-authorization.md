@@ -1,8 +1,9 @@
 # ZeroChain spent-index sender authorization prototype
 
-Status: read-only components and unit tests added; not yet wired into the
-contract execution gate or registry. No EVENT side effect is authorized by
-these components alone.
+Status: read-only sender components and immutable local policy registry are
+implemented and the execution gate now requires sender authorization before
+a side effect. The policy is not yet chain-anchored; no production EVENT effect
+is enabled by this prototype.
 
 ## Confirmed upstream RPC schema
 
@@ -60,9 +61,13 @@ This is a node-index view, not a separate consensus proof.
 1. The immutable policy registry is a local registration primitive only; it is
    not yet part of the on-chain contract registration protocol. Existing
    opaque `signer_ref` remains opaque and must not be interpreted as an address.
-2. The authorizer is not yet invoked by `ContractEventExecutionGate`. The
-   current execution gate therefore remains chain/sequence verified but not
-   sender-authorized. No real side effect may be enabled through it.
+2. `ContractEventExecutionGate` now accepts the authorizer, immutable policy
+   registry, and spent-index reader as a complete dependency set. If any are
+   absent, it fails closed before the effect. It reads the exact candidate
+   transaction from the verified block, binds spent-index data, authorizes
+   every input, then performs a final fresh block verification and tip check.
+   This remains a prototype and does not make an external effect atomic with
+   consensus.
 3. `getblockdeltas` can fail for pruned/missing spent-index data. Missing
    input addresses, shielded/unsupported inputs, mixed inputs and RPC errors
    must remain fail-closed.
@@ -70,11 +75,10 @@ This is a node-index view, not a separate consensus proof.
    its behavior has only unit fixtures so far. The deployed node's exact
    version, network, experimental mode and `-insightexplorer`/spent-index
    availability have not been verified against a live/test node.
-5. Before enabling execution, bind the policy hash/version to a verified
-   on-chain contract registration, inject the network-specific resolver,
-   invoke sender authorization inside the execution gate, and revalidate
-   chain identity and policy immediately before any synchronous effect.
-   Keep the effect idempotent by event ID.
+5. Before production execution, bind the policy hash/version to a verified
+   on-chain contract registration and verify that binding during every gate
+   call. Confirm the deployed node's RPC behavior and network configuration.
+   Keep downstream effects idempotent by event ID.
 
 This prototype does not change contract economics, matrix state, or payout
 behavior. It does not sign or broadcast transactions.
