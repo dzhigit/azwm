@@ -23,7 +23,7 @@ integration, which is not yet configured against a production node.
 | A hashblock notification is decoded and never reused as contract sequence. | `tests/test_zerochain_zmq_events.py`; `tests/test_zerochain_host_worker.py` | Host unit |
 | RPC block retrieval checks hash, confirmation floor, and active-chain hash mapping before handoff. | `tests/test_zerochain_block_reader.py::test_reader_fetches_hashblock_notification_and_checks_active_chain` and rejection tests | RPC reader unit |
 | Authenticated JSON-RPC transport works with the canonical block reader. | `tests/test_zerochain_rpc_client.py::test_rpc_transport_plugs_into_reader_and_checks_canonical_block` | Mocked integration |
-| ZMQ → RPC → AZVM → host submission callback is wired end-to-end. | `tests/test_zerochain_host_runtime.py::test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback` | Mocked integration |
+| ZMQ → RPC → AZVM → host submission callback is wired end-to-end, including optional canonical history context. | `tests/test_zerochain_host_runtime.py::test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback`; `tests/test_zerochain_host_worker.py::test_hashblock_worker_forwards_host_supplied_canonical_contract_history`; `tests/test_contract_ingress_executor.py::test_executes_exact_active_source_with_address_routed_transaction` | Mocked integration + Lua input |
 
 ## ZeroChain node interface research
 
@@ -40,11 +40,11 @@ sequence and must not be passed through as AZVM `sequence`.
 - A concrete ZeroChain submit callback performing funding, signing, submission,
   broadcast, and confirmation of outgoing prepared requests.
 - Durable reconnect recovery and end-to-end retry/idempotency behavior.
-- A read-only view of the contract's prior canonical confirmed transactions in
-  Lua input. The current Lua input contains the triggering transaction,
-  sequence, and delivery only. This must be supplied from ZeroChain's
-  canonical history by the trusted host path; AZVM must not create a local
-  ledger, event journal, or competing state store.
+- A concrete, complete canonical-history provider connected to the target
+  ZeroChain history source. The host-to-AZVM injection boundary and Lua input
+  field are implemented and tested, but production history retrieval is not
+  wired. The trusted host must supply all relevant confirmed transactions;
+  AZVM must not create a local ledger, event journal, or competing state store.
 - Production deployment and persistent multi-process operation.
 
 The host pipeline tests use mocked RPC/ZMQ responses and synthetic
