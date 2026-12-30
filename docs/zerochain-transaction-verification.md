@@ -48,13 +48,9 @@ min_confirmations is mandatory when constructing the adapter. It is an AZVM
 risk policy, not a ZeroChain consensus constant. The deployment must explicitly
 choose and document its threshold.
 
-## Audit journal
+## Historical adapter journal boundary
 
-When an event is committed, AZVM persists the source event alongside the
-contract allocations and generated payout intents. This includes txid, vout,
-address, asset, integer amount, network, block hash, block height and
-confirmation count. Older journal records without source-event metadata remain
-readable.
+This adapter's audit-journal description belongs to the earlier stateful event-processing prototype. It is not an authoritative contract ledger and must not be used to restore matrix queues, participant progress, payout history, or completion status. Under the current blockchain-first architecture, confirmed ZeroChain transactions are the only source of truth; any diagnostic record or cache is disposable and cannot override chain replay.
 
 ## Scope limitations
 
