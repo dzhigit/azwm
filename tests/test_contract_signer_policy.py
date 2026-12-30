@@ -110,7 +110,7 @@ def test_recovery_rejects_boolean_schema_version(tmp_path):
     register(registry)
     record = json.loads(path.read_text(encoding="utf-8"))
     record["schema_version"] = True
-    path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="contract_signer_policy_invalid:1"):
         ContractSignerPolicyRegistry(path)
