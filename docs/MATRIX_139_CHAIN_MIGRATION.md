@@ -41,6 +41,12 @@ trusted host runtime, but the production Lua reducer has not yet been written.
 - The host can use the Insight address-history index to discover candidate
   transaction IDs, then re-fetch every candidate from the Zero node and verify
   canonical block membership.
+- Canonical membership alone does not prove that an indexed transaction belongs
+  to the contract address. Incoming transactions are checked against their
+  canonical outputs; outgoing spends additionally require a host-injected
+  prevout-address resolver that proves an input spends an output belonging to
+  the registered contract address. The provider fails closed when that resolver
+  is missing or cannot resolve the prevout.
 - Confirmed history is passed to Lua as input.contract_context; it is not
   persisted by AZVM. The context also carries the exact cutoff block hash,
   height, and transaction index, so later transactions in the same block are
@@ -80,6 +86,8 @@ establish that relationship.
 
 ## Remaining production gates
 
+- Wire the host's trusted prevout-address resolver to canonical ZeroChain RPC
+  data and verify it against the deployed node's transaction-index settings.
 - Verify the configured Insight address-history index returns the complete
   confirmed history for the contract address and does not truncate pages.
 - Confirm the target Zero node's deployed source revision and actual RPC/ZMQ
