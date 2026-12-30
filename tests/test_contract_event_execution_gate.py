@@ -157,7 +157,7 @@ def test_sequence_gap_blocks_effect():
     history = FakeHistory([verified(second)])
     calls = []
 
-    with pytest.raises(ContractEventExecutionGateError, match="chain_history_gap"):
+    with pytest.raises(ContractEventExecutionGateError, match="contract_event_sequence_gap"):
         ContractEventExecutionGate(history).run_if_authorized(
             second,
             start_height=10,
