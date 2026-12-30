@@ -73,12 +73,12 @@ def build_register_op_return_script(
     if len(payload) <= 75:
         push = bytes((len(payload),))
     elif len(payload) <= 255:
-        push = b"\\x4c" + bytes((len(payload),))
+        push = b"\x4c" + bytes((len(payload),))
     else:
         raise ContractRegistrationAnchorError(
             "contract_registration_op_return_too_large"
         )
-    script = b"\\x6a" + push + payload
+    script = b"\x6a" + push + payload
     if len(script) > 80:
         raise ContractRegistrationAnchorError(
             "contract_registration_op_return_too_large"
