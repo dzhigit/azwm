@@ -84,9 +84,11 @@ the same revision, configuration, wallet availability, or RPC permissions.
   provider from a trusted Insight API URL plus the contract-ID/address map.
   `process_next()` performs one complete event handoff; closing the runtime
   closes its ZMQ source. Tests: `tests/test_zerochain_host_runtime.py`.
-- `integrations/zerochain/azvm_adapter.py`: hands prepared AZVM requests to
-  the host's injected transaction-construction callback. That callback owns
-  funding, signing, and broadcast.
+- `integrations/zerochain/azvm_adapter.py`: sends an authenticated
+  `Authorization: Bearer` request using the host-only `AZVM_HOST_TOKEN`,
+  then hands prepared AZVM requests to the host's injected
+  transaction-construction callback. That callback owns funding, signing, and
+  broadcast.
 
 ## Runtime wiring
 
@@ -94,7 +96,8 @@ The host builds `build_zerochain_host_runtime(...)` with:
 
 - the node's configured ZMQ endpoint;
 - JSON-RPC endpoint and credentials from its secret/configuration store;
-- the AZVM service URL;
+- the AZVM service URL and `AZVM_HOST_TOKEN` from the host secret store
+  (separate from the AZVM administrative token);
 - its existing prepared-transaction submission callback;
 - the agreed contract sequence provider;
 - the required confirmation floor.
@@ -125,6 +128,10 @@ sequence policy, or signing keys are hard-coded in AZVM.
 
 The reusable runtime is assembled and covered by mocked end-to-end tests, but
 a live node endpoint and credentials have not been configured or exercised.
+AZVM's `/transactions/incoming` endpoint rejects requests unless the
+`AZVM_HOST_TOKEN` environment secret is configured and matches the host's
+Bearer token. The `/contracts/address` registry write endpoint separately
+requires `AZVM_ADMIN_TOKEN`; do not reuse the host token for administration.
 The ZeroChain Insight API source exposes `GET /addrs/:addrs/txs` with `from`/`to` pagination and returns `totalItems` plus transaction items. The provider pages through this endpoint; unconfirmed items are excluded. This endpoint is used only as an address-to-TXID lookup accelerator. The Zero node RPC supplies the actual transaction contents and proves each TXID is present in the canonical block at the reported height/hash.
 
 The Insight address index is a lookup accelerator, not a source of transaction
