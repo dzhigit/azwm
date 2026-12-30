@@ -514,7 +514,11 @@ def update_contract_status(
         raise lifecycle_http_error(exc) from exc
 
 @app.post("/contracts/address")
-def register_contract_address(request: ContractAddressRequest):
+def register_contract_address(
+    request: ContractAddressRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_admin(authorization)
     return contract_addresses.register(**request.model_dump())
 
 
