@@ -23,6 +23,10 @@ not prove address-first execution, canonical history reconstruction, or
 production payout correctness.
 
 Do not approve or activate that script as the address-first production contract.
+The legacy MatrixEngine HTTP test names its contract `ALTYN:CONTRACT:MATRIX_139`,
+while the address-first ingress examples use `MATRIX_139`. These are test fixtures,
+not proof of the production REGISTER contract ID; take the exact ID from the
+confirmed REGISTER transaction and address registry.
 The new ingress path supplies transaction, delivery, sequence, and
 contract_context. The canonical history provider is now available to the
 trusted host runtime, but the production Lua reducer has not yet been written.
