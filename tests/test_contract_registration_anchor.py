@@ -298,3 +298,22 @@ def test_rejects_tampered_local_signer_list_even_when_hash_field_is_copied(tmp_p
         match="contract_registration_policy_hash_invalid",
     ):
         verifier(_event_candidate(), altered)
+
+
+
+def test_rejects_spent_index_snapshot_with_lower_confirmations(tmp_path):
+    verifier, policy = setup(tmp_path)
+    current = verifier.insight_deltas_reader.block_deltas
+    verifier.insight_deltas_reader.block_deltas = InsightBlockDeltas(
+        block_hash=current.block_hash,
+        height=current.height,
+        confirmations=1,
+        previous_block_hash=current.previous_block_hash,
+        transactions=current.transactions,
+    )
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_spent_index_block_mismatch",
+    ):
+        verifier(_event_candidate(), policy)
