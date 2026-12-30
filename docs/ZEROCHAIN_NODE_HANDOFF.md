@@ -67,11 +67,18 @@ the same revision, configuration, wallet availability, or RPC permissions.
   `sequence_provider`; it does not invent a sequence or reuse the ZMQ counter.
   An optional `contract_context_provider` injects per-contract canonical history
   supplied by the trusted host. Tests: `tests/test_zerochain_host_worker.py`.
+- `integrations/zerochain/insight_history.py`: uses the ZeroChain Insight
+  address index only to discover transaction IDs, pages through the complete
+  address result, then fetches each referenced block from the configured Zero
+  node and verifies canonicality and transaction inclusion. It excludes
+  unconfirmed entries and future transactions in the current block. It does
+  not persist history. Tests: `tests/test_zerochain_insight_history.py`.
 - `integrations/zerochain/host_runtime.py`: composition root that wires the
   ZMQ source, authenticated RPC client, canonical block reader, AZVM adapter,
-  worker, and host submission callback. `process_next()` performs one complete
-  event handoff; closing the runtime closes its ZMQ source. Tests:
-  `tests/test_zerochain_host_runtime.py`.
+  worker, and host submission callback. It can build the Insight history
+  provider from a trusted Insight API URL plus the contract-ID/address map.
+  `process_next()` performs one complete event handoff; closing the runtime
+  closes its ZMQ source. Tests: `tests/test_zerochain_host_runtime.py`.
 - `integrations/zerochain/azvm_adapter.py`: hands prepared AZVM requests to
   the host's injected transaction-construction callback. That callback owns
   funding, signing, and broadcast.
@@ -113,10 +120,14 @@ sequence policy, or signing keys are hard-coded in AZVM.
 
 The reusable runtime is assembled and covered by mocked end-to-end tests, but
 a live node endpoint and credentials have not been configured or exercised.
-The host also needs a recovery strategy for missed ZMQ notifications. ZMQ PUB
-notifications are wake-up signals, not a durable queue; on startup/reconnect,
-the host must reconcile its own delivery checkpoint against the canonical
-chain. That checkpoint belongs to the ZeroChain host adapter, not AZVM.
+The Insight address index is a lookup accelerator, not a source of transaction
+contents or canonicality. The provider checks each referenced transaction
+against the active ZeroChain chain through RPC; the configured index must still
+be a complete address-history index. The host also needs a recovery strategy
+for missed ZMQ notifications. ZMQ PUB notifications are wake-up signals, not a
+durable queue; on startup/reconnect, the host must reconcile its own delivery
+checkpoint against the canonical chain. That checkpoint belongs to the
+ZeroChain host adapter, not AZVM.
 
 ## Sequence caveat — do not silently substitute
 
@@ -135,7 +146,7 @@ counter or silently use the ZMQ transport counter.
 
 - Confirm the exact Zero source commit/build used by the target node.
 - Configure and test the actual ZMQ endpoint and RPC authentication/permissions.
-- Implement and verify the concrete canonical-history provider against the target ZeroChain history source; the host injection boundary exists, but no complete source is wired yet.
+- Verify the configured Insight address-history index is complete for the contract addresses and covers the required historical range; the provider is implemented but has not been exercised against the deployed index service.
 - Agree and implement the deterministic chain-derived operation sequence.
 - Connect the prepared-output callback to the actual ZeroChain wallet funding,
   signing, and submission flow.
