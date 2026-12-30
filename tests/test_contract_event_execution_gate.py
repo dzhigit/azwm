@@ -253,7 +253,7 @@ def test_tip_change_after_final_verification_blocks_effect():
             effect=lambda event: calls.append(event),
         )
 
-    assert len(history.verifier.calls) == 1
+    assert len(history.verifier.calls) == 2
     assert calls == []
 
 
