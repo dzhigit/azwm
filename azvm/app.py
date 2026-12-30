@@ -16,7 +16,10 @@ from lupa import LuaMemoryError, LuaRuntime
 
 from .chain_scan import ScannedInput, ScannedOutput, ScannedTransaction
 from .contract_ingress import ContractTransactionIngress
-from .contract_ingress_executor import ApprovedContractTransactionExecutor
+from .contract_ingress_executor import (
+    ApprovedContractTransactionExecutor,
+    ContractIngressExecutionError,
+)
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
 from .contract_output import ContractOutputError, build_transaction_request
 from .contract_source_store import ContractSourceError, ContractSourceStore
@@ -580,6 +583,9 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
         return {"deliveries": results}
     except HTTPException:
         raise
+    except ContractIngressExecutionError as exc:
+        status = 409 if str(exc) == "contract_not_active" else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
     except (KeyError, TypeError, ValueError, ContractOutputError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
