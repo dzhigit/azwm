@@ -24,8 +24,15 @@ def make_tx(tx_char: str, sequence: int | None, operation: str = "EVENT"):
         payload = (
             f"ALTYN:CONTRACT:{operation}:{CONTRACT}:1:{sequence}".encode()
         )
+        if operation == "REGISTER":
+            # REGISTER commits the signer policy as exactly 32 raw SHA-256 bytes.
+            payload += b":" + (bytes(32))
+        if len(payload) <= 75:
+            push = bytes([len(payload)]) + payload
+        else:
+            push = bytes([0x4c, len(payload)]) + payload
         outputs.append(ScannedOutput(
-            1, 0, "6a" + bytes([len(payload)]).hex() + payload.hex(), None
+            1, 0, "6a" + push.hex(), None
         ))
     return ScannedTransaction(
         tx_char * 64,
