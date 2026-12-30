@@ -1,6 +1,6 @@
 # ZeroChain node handoff — verified source interface
 
-Status: source-level interface identified; reusable RPC transport and event worker implemented; live node connection is not configured.
+Status: reusable host runtime is assembled and CI-tested; live node connection is not configured.
 Checked: 2026-12-30.
 
 ## Confirmed in the available Zero source
@@ -65,9 +65,29 @@ the same revision, configuration, wallet availability, or RPC permissions.
   transactions through `ZeroChainAZVMAdapter`. It requires an injected
   `sequence_provider`; it does not invent a sequence or reuse the ZMQ counter.
   Tests: `tests/test_zerochain_host_worker.py`.
+- `integrations/zerochain/host_runtime.py`: composition root that wires the
+  ZMQ source, authenticated RPC client, canonical block reader, AZVM adapter,
+  worker, and host submission callback. `process_next()` performs one complete
+  event handoff; closing the runtime closes its ZMQ source. Tests:
+  `tests/test_zerochain_host_runtime.py`.
 - `integrations/zerochain/azvm_adapter.py`: hands prepared AZVM requests to
   the host's injected transaction-construction callback. That callback owns
   funding, signing, and broadcast.
+
+## Runtime wiring
+
+The host builds `build_zerochain_host_runtime(...)` with:
+
+- the node's configured ZMQ endpoint;
+- JSON-RPC endpoint and credentials from its secret/configuration store;
+- the AZVM service URL;
+- its existing prepared-transaction submission callback;
+- the agreed contract sequence provider;
+- the required confirmation floor.
+
+Then the host event loop calls `runtime.process_next()` for each event and
+closes the runtime during shutdown. No credentials, live endpoints, sequence
+policy, or signing keys are hard-coded in AZVM.
 
 ## Required host flow
 
@@ -84,12 +104,12 @@ the same revision, configuration, wallet availability, or RPC permissions.
    construction/signing/submission boundary. AZVM itself remains unaware of
    node RPC, ZMQ, keys, signing, and broadcast.
 
-The reusable JSON-RPC transport and worker now exist, but a live node endpoint
-and credentials have not been configured or exercised. The host also needs a
-recovery strategy for missed ZMQ notifications. ZMQ PUB notifications are
-wake-up signals, not a durable queue; on startup/reconnect, the host must
-reconcile its own delivery checkpoint against the canonical chain. That
-checkpoint belongs to the ZeroChain host adapter, not AZVM.
+The reusable runtime is assembled and covered by mocked end-to-end tests, but
+a live node endpoint and credentials have not been configured or exercised.
+The host also needs a recovery strategy for missed ZMQ notifications. ZMQ PUB
+notifications are wake-up signals, not a durable queue; on startup/reconnect,
+the host must reconcile its own delivery checkpoint against the canonical
+chain. That checkpoint belongs to the ZeroChain host adapter, not AZVM.
 
 ## Sequence caveat — do not silently substitute
 
