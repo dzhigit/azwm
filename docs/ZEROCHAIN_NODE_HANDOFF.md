@@ -162,3 +162,7 @@ counter or silently use the ZMQ transport counter.
 - `zerocurrencycoin/Zero/src/rpc/rawtransaction.cpp`
 - `AltynGroup/AltynZExplorer/src/zero-rpc.ts`
 - `AltynGroup/AltynZExplorer/src/index.ts`
+- `zerocurrencycoin/insight-api-zero/lib/index.js`
+- `zerocurrencycoin/insight-api-zero/lib/addresses.js`
+- `zerocurrencycoin/insight-api-zero/lib/transactions.js`
+- `zerocurrencycoin/insight-api-zero/test/addresses.js`
