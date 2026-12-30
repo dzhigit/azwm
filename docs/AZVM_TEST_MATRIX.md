@@ -25,10 +25,14 @@ integration, which is not yet configured against a production node.
 | Authenticated JSON-RPC transport works with the canonical block reader. | `tests/test_zerochain_rpc_client.py::test_rpc_transport_plugs_into_reader_and_checks_canonical_block` | Mocked integration |
 | ZMQ → RPC → AZVM → host submission callback is wired end-to-end, including optional canonical history context. | `tests/test_zerochain_host_runtime.py::test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback`; `tests/test_zerochain_host_worker.py::test_hashblock_worker_forwards_host_supplied_canonical_contract_history`; `tests/test_contract_ingress_executor.py::test_executes_exact_active_source_with_address_routed_transaction` | Mocked integration + Lua input |
 
+| The 1–3–9 payout arithmetic (150 Mint, 15 referrer, FIFO 5/10/15/35 ladder, 40 payouts) is exercised as a draft simulator only. | `tests/test_matrix_139.py`; `tests/test_matrix_139_http_flow.py` | Legacy FileStateStore/MatrixEngine simulation; NOT chain-only production coverage |
+
 ## ZeroChain node interface research
 
 The source-level ZMQ/RPC findings and remaining live-integration requirements
-are recorded in [ZEROCHAIN_NODE_HANDOFF.md](ZEROCHAIN_NODE_HANDOFF.md).
+are recorded in [ZEROCHAIN_NODE_HANDOFF.md](ZEROCHAIN_NODE_HANDOFF.md). The
+1–3–9 contract migration gates are recorded in
+[MATRIX_139_CHAIN_MIGRATION.md](MATRIX_139_CHAIN_MIGRATION.md).
 The node's 4-byte ZMQ publisher counter is not a durable contract operation
 sequence and must not be passed through as AZVM `sequence`.
 
@@ -37,6 +41,7 @@ sequence and must not be passed through as AZVM `sequence`.
 - A live connection to the target ZeroChain node using its deployed revision,
   configured ZMQ endpoint, and RPC credentials.
 - The production chain-derived contract sequence policy.
+- A production 1–3–9 Lua reducer deriving queue/progress solely from canonical ZeroChain history. The existing matrix_139.lua remains a legacy arithmetic simulator and must not be activated.
 - A concrete ZeroChain submit callback performing funding, signing, submission,
   broadcast, and confirmation of outgoing prepared requests.
 - Durable reconnect recovery and end-to-end retry/idempotency behavior.
