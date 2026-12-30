@@ -165,6 +165,10 @@ class ContractRegistrationAnchorVerifier:
             confirmed_tip = self.reader.get_confirmed_tip_height(
                 min_confirmations=self.min_confirmations
             )
+            if type(confirmed_tip) is not int or confirmed_tip < 0:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_confirmed_tip_invalid"
+                )
             if candidate.block_height > confirmed_tip:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_event_above_confirmed_tip"
@@ -174,6 +178,13 @@ class ContractRegistrationAnchorVerifier:
                     "contract_registration_range_invalid"
                 )
             max_blocks = getattr(self.reader, "max_blocks", 1_000)
+            canonical_hash_reader = getattr(
+                self.reader, "get_canonical_block_hash", None
+            )
+            if not callable(canonical_hash_reader):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_canonical_hash_unavailable"
+                )
             if type(max_blocks) is not int or max_blocks < 1:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_reader_batch_limit_invalid"
@@ -184,6 +195,7 @@ class ContractRegistrationAnchorVerifier:
             raise ContractRegistrationAnchorError(str(exc)) from exc
 
         registrations: list[tuple[Any, Any, int, dict[str, Any]]] = []
+        scanned_block_hashes: list[tuple[int, str]] = []
         scan_height = self.registration_start_height
         expected_parent = self.expected_previous_hash
         while scan_height <= candidate.block_height:
@@ -202,7 +214,21 @@ class ContractRegistrationAnchorVerifier:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_history_incomplete"
                 )
-            for block in blocks:
+            for block_offset, block in enumerate(blocks):
+                expected_block_height = scan_height + block_offset
+                if (
+                    block.height != expected_block_height
+                    or block.previous_block_hash != expected_parent
+                    or type(block.confirmations) is not int
+                    or block.confirmations < self.min_confirmations
+                    or not isinstance(block.block_hash, str)
+                    or len(block.block_hash) != 64
+                    or any(char not in "0123456789abcdefABCDEF" for char in block.block_hash)
+                ):
+                    raise ContractRegistrationAnchorError(
+                        "contract_registration_history_chain_invalid"
+                    )
+                scanned_block_hashes.append((block.height, block.block_hash.lower()))
                 for transaction_index, transaction in enumerate(block.transactions):
                     markers = [
                         output for output in transaction.outputs
@@ -226,8 +252,43 @@ class ContractRegistrationAnchorVerifier:
                     if metadata["contract_id"] != candidate.contract_id:
                         continue
                     registrations.append((block, transaction, transaction_index, metadata))
-            expected_parent = blocks[-1].block_hash
+                expected_parent = block.block_hash
             scan_height = chunk_end + 1
+
+        # Re-check every scanned height, not only the REGISTER block. A reorg
+        # in an earlier part of the search range could hide a competing
+        # registration and invalidate the uniqueness decision.
+        for height, expected_hash in scanned_block_hashes:
+            try:
+                canonical_hash = canonical_hash_reader(height)
+            except Exception as exc:
+                raise ContractRegistrationAnchorError(str(exc)) from exc
+            if (
+                not isinstance(canonical_hash, str)
+                or len(canonical_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+                or canonical_hash.lower() != expected_hash
+            ):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_history_block_not_canonical"
+                )
+        try:
+            confirmed_tip_after = self.reader.get_confirmed_tip_height(
+                min_confirmations=self.min_confirmations
+            )
+        except Exception as exc:
+            raise ContractRegistrationAnchorError(str(exc)) from exc
+        if (
+            type(confirmed_tip_after) is not int
+            or confirmed_tip_after < 0
+        ):
+            raise ContractRegistrationAnchorError(
+                "contract_registration_confirmed_tip_invalid"
+            )
+        if confirmed_tip_after != confirmed_tip:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_confirmed_tip_changed"
+            )
 
         if len(registrations) != 1:
             raise ContractRegistrationAnchorError(
