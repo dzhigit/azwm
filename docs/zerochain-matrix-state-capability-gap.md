@@ -29,7 +29,7 @@ No replay journal exists outside the chain. Temporary memory is discarded after 
 - `azvm/chain_reader.py` reads verbose canonical ZeroChain blocks and rechecks block hashes and parent links.
 - `azvm/chain_scan.py` parses block transactions, inputs, outputs, and OP_RETURN payloads.
 - `azvm/contract_transaction.py` extracts a transaction for one exact contract ID across operation types. It is a parser only, not proof of canonicality or authorization.
-- `azvm/contract_transaction_history.py` re-reads a caller-specified activation-to-tip range, filters the contract's own transactions, preserves canonical block/transaction order, and checks a contiguous sequence. It stores no cursor or history.
+- `azvm/contract_transaction_history.py` re-reads a caller-specified activation-to-tip range, filters the contract's own transactions, preserves canonical block/transaction order and retains each operation's sequence metadata. Sequence validation belongs to the operation-specific verifier; sequence numbers from different operations are not globally comparable. It stores no cursor or history.
 
 The history reader requires the caller to supply the real activation boundary, its canonical parent hash, and the first sequence. It does not discover or invent those values. It is currently a read-only primitive, not yet connected to Lua execution or payout construction.
 
