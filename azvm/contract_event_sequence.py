@@ -98,16 +98,16 @@ class ContractEventSequenceGuard:
             )
 
         expected = self._next_sequence(by_sequence, first_sequence)
+        if current.sequence < expected:
+            return ContractEventSequenceDecision(
+                SequenceDisposition.STALE, expected, current.sequence,
+                current.event_id, "candidate_sequence_is_older_than_chain_state",
+            )
         existing_id = by_sequence.get(current.sequence)
         if existing_id is not None:
             return ContractEventSequenceDecision(
                 SequenceDisposition.CONFLICT, expected, current.sequence,
                 current.event_id, "sequence_already_used_by_another_event",
-            )
-        if current.sequence < expected:
-            return ContractEventSequenceDecision(
-                SequenceDisposition.STALE, expected, current.sequence,
-                current.event_id, "candidate_sequence_is_older_than_chain_state",
             )
         if current.sequence > expected:
             return ContractEventSequenceDecision(
