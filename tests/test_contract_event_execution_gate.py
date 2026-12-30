@@ -87,6 +87,10 @@ class FakePolicyRegistry:
             "schema_version": 1,
             "policy_version": 1,
             "mode": "ALL_INPUTS_P2PKH_ALLOWLIST",
+            "policy_hash": "a" * 64,
+            "contract_id": contract_id,
+            "chain": chain,
+            "network": network,
             "authorized_signer_addresses": ("signer-address",),
         }
 
@@ -94,6 +98,15 @@ class FakePolicyRegistry:
 class FakeDeltasReader:
     def get_block_deltas(self, block_hash):
         return SimpleNamespace(block_hash=block_hash)
+
+
+def fake_policy_anchor_verifier(candidate, policy):
+    return (
+        policy.get("policy_hash") == "a" * 64
+        and policy.get("contract_id") == candidate.contract_id
+        and policy.get("chain") == candidate.chain
+        and policy.get("network") == candidate.network
+    )
 
 
 class FakeSenderAuthorizer:
@@ -111,6 +124,7 @@ def authorized_gate(history):
         sender_authorizer=authorizer,
         signer_policy_registry=FakePolicyRegistry(),
         insight_deltas_reader=FakeDeltasReader(),
+        policy_anchor_verifier=fake_policy_anchor_verifier,
     )
     return gate, authorizer
 
@@ -301,3 +315,28 @@ def test_sender_authorization_is_mandatory_before_effect():
 
     assert calls == []
     assert len(history.verifier.calls) == 1
+
+
+def test_chain_anchor_is_required_for_signer_policy():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+
+    with pytest.raises(
+        ContractEventExecutionGateError,
+        match="contract_event_sender_authorization_unconfigured",
+    ):
+        ContractEventExecutionGate(
+            history,
+            sender_authorizer=FakeSenderAuthorizer(),
+            signer_policy_registry=FakePolicyRegistry(),
+            insight_deltas_reader=FakeDeltasReader(),
+        ).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert calls == []
