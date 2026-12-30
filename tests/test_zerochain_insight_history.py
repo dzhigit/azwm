@@ -207,3 +207,23 @@ def test_history_provider_fails_closed_for_indexed_transaction_unrelated_to_addr
         match="zerochain_history_transaction_not_related_to_contract_address",
     ):
         provider(block, current)
+
+
+
+def test_history_provider_rejects_silent_short_page_from_insight_index():
+    provider = InsightCanonicalContractHistoryProvider(
+        "https://insight.example/insight-api-zero",
+        {"MATRIX_139": "Zcontract"},
+        SimpleNamespace(get_block_by_hash=lambda *_args, **_kwargs: None),
+        page_size=2,
+        opener=lambda *_args, **_kwargs: FakeResponse({
+            "totalItems": 2,
+            "from": 0,
+            "to": 1,
+            "items": [{"txid": "1" * 64, "blockhash": "2" * 64, "blockheight": 100}],
+        }),
+    )
+    block = ScannedBlock("a" * 64, 123, 4, "b" * 64, (_tx("3" * 64),))
+
+    with pytest.raises(ZeroChainHistoryError, match="zerochain_history_page_bounds_invalid"):
+        provider(block, block.transactions[0])
