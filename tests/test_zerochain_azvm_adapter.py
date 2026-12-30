@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
+import integrations.zerochain.azvm_adapter as adapter_module
 from integrations.zerochain.azvm_adapter import (
     AZVMDeliveryError,
     ZeroChainAZVMAdapter,
@@ -127,3 +130,43 @@ def test_rejects_invalid_host_envelope_before_delivery(txid, sequence, code):
             txid=txid, sequence=sequence, inputs=[], outputs=[{"output_index": 0}]
         )
     assert called == []
+
+
+
+def test_default_transport_sends_host_bearer_token(monkeypatch):
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({"deliveries": []}).encode("utf-8")
+
+    def opener(request, timeout):
+        captured["authorization"] = request.get_header("Authorization")
+        captured["timeout"] = timeout
+        captured["method"] = request.get_method()
+        return Response()
+
+    monkeypatch.setattr(adapter_module, "urlopen", opener)
+    adapter = ZeroChainAZVMAdapter(
+        "http://azvm:8000",
+        lambda _: None,
+        host_token="host-secret",
+    )
+
+    assert adapter.process_confirmed_transaction(
+        txid=TXID,
+        sequence=1,
+        inputs=[],
+        outputs=[{"output_index": 0, "amount_units": 1}],
+    ) == []
+    assert captured == {
+        "authorization": "Bearer host-secret",
+        "timeout": 10.0,
+        "method": "POST",
+    }
