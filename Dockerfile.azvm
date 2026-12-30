@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080 \
     AZVM_CONTRACT_REGISTRY_PATH=/data/contracts-lifecycle.jsonl \
     AZVM_CONTRACT_SOURCES_PATH=/data/contracts-sources \
-    AZVM_MATRIX_STATE_PATH=/data/matrix-state.jsonl
+    AZVM_MATRIX_STATE_PATH=/data/matrix-state.jsonl \
+    AZVM_CONTRACT_ADDRESSES_PATH=/data/contract-addresses.jsonl
 
 WORKDIR /app
 
