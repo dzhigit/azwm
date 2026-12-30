@@ -6,11 +6,13 @@ Canonical inclusion and sender/output policy must be verified by the caller.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from .chain_scan import ScannedOutput, ScannedTransaction
 
 
 _MARKER_PREFIX = b"ALTYN:CONTRACT:"
+_CONTRACT_ID_TOKEN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{0,31}$")
 
 
 class ContractTransactionParseError(ValueError):
@@ -51,7 +53,7 @@ def extract_contract_transaction(
     etc.). It deliberately does not infer business meaning from the operation
     name or marker. A marker only identifies a candidate for later verification.
     """
-    if not isinstance(contract_id, str) or not contract_id or not contract_id.isascii():
+    if not isinstance(contract_id, str) or not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
         raise ValueError("contract_transaction_contract_id_invalid")
     if not isinstance(transaction, ScannedTransaction):
         raise ValueError("contract_transaction_input_invalid")
