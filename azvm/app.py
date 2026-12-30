@@ -538,7 +538,7 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
                 for item in request.outputs
             ),
         )
-        deliveries = contract_ingress.route(transaction)
+        deliveries = contract_ingress.route(transaction, sequence=request.sequence)
         results = []
         for delivery in deliveries:
             if not _execution_slots.acquire(blocking=False):
