@@ -17,7 +17,10 @@ from .contract_event_authorization import (
     ContractEventSenderAuthorizationError,
 )
 from .contract_event_router import ContractEventCandidate
-from .contract_transaction import extract_contract_transaction
+from .contract_transaction import (
+    ContractTransactionParseError,
+    extract_contract_transaction,
+)
 from .insight_deltas_reader import (
     ZeroChainInsightDeltasReader,
     ZeroChainInsightDeltasError,
@@ -235,8 +238,10 @@ class ContractRegistrationAnchorVerifier:
                         parsed = extract_contract_transaction(
                             transaction, contract_id=candidate.contract_id
                         )
-                    except ValueError as exc:
-                        raise ContractRegistrationAnchorError(str(exc)) from exc
+                    except ContractTransactionParseError:
+                        # Malformed/ambiguous marker spam is not a registration.
+                        # It must not invalidate a separate valid REGISTER.
+                        continue
                     if parsed is None or parsed.operation != "REGISTER":
                         continue
                     register_markers = [
@@ -291,28 +296,6 @@ class ContractRegistrationAnchorVerifier:
                 "contract_registration_confirmed_tip_changed"
             )
 
-        if len(registrations) != 1:
-            raise ContractRegistrationAnchorError(
-                "contract_registration_not_unique"
-            )
-
-        block, transaction, transaction_index, metadata = registrations[0]
-        if (block.height, transaction_index) >= (
-            candidate.block_height,
-            candidate.transaction_index,
-        ):
-            raise ContractRegistrationAnchorError(
-                "contract_registration_not_before_event"
-            )
-        if (
-            metadata.get("protocol_version") != 1
-            or metadata.get("sequence") != 1
-            or metadata.get("policy_hash") != policy["policy_hash"]
-        ):
-            raise ContractRegistrationAnchorError(
-                "contract_registration_policy_commitment_mismatch"
-            )
-
         registered = self.address_registry.addresses_for(candidate.contract_id)
         registered_addresses = {
             item["address"]
@@ -323,97 +306,124 @@ class ContractRegistrationAnchorVerifier:
             raise ContractRegistrationAnchorError(
                 "contract_registration_address_not_registered"
             )
-        matching_outputs = [
-            output for output in transaction.outputs
-            if output.address in registered_addresses
-        ]
-        if len(matching_outputs) != 1 or matching_outputs[0].amount_units <= 0:
-            raise ContractRegistrationAnchorError(
-                "contract_registration_output_ambiguous"
-            )
-        registration_output = matching_outputs[0]
-        if candidate.recipient != registration_output.address:
-            raise ContractRegistrationAnchorError(
-                "contract_registration_event_address_mismatch"
-            )
 
-        registration_candidate = ContractEventCandidate(
-            contract_id=candidate.contract_id,
-            protocol_version=int(metadata["protocol_version"]),
-            sequence=int(metadata["sequence"]),
-            operation="REGISTER",
-            event_id=f"{transaction.txid}:{registration_output.output_index}",
-            txid=transaction.txid,
-            output_index=registration_output.output_index,
-            recipient=registration_output.address,
-            amount_units=registration_output.amount_units,
-            chain=self.chain,
-            network=self.network,
-            block_height=block.height,
-            block_hash=block.block_hash,
-            transaction_index=transaction_index,
-        )
-        try:
-            deltas = self.insight_deltas_reader.get_block_deltas(block.block_hash)
+        valid_registrations: list[tuple[Any, Any, int, dict[str, Any]]] = []
+        for block, transaction, transaction_index, metadata in registrations:
+            # Only the exact supported REGISTER envelope and commitment can
+            # become an activation candidate. Other markers are inert noise.
             if (
-                deltas.block_hash != block.block_hash
-                or deltas.height != block.height
-                or deltas.confirmations < self.min_confirmations
-                or deltas.confirmations != block.confirmations
-                or deltas.previous_block_hash != block.previous_block_hash
+                (block.height, transaction_index)
+                >= (candidate.block_height, candidate.transaction_index)
+                or metadata.get("protocol_version") != 1
+                or metadata.get("sequence") != 1
+                or metadata.get("policy_hash") != policy["policy_hash"]
             ):
-                raise ContractRegistrationAnchorError(
-                    "contract_registration_spent_index_block_mismatch"
-                )
-            self.sender_authorizer.authorize_candidate(
-                registration_candidate,
-                deltas,
-                transaction,
-                authorized_signer_addresses=policy["authorized_signer_addresses"],
+                continue
+
+            matching_outputs = [
+                output for output in transaction.outputs
+                if output.address in registered_addresses
+            ]
+            if len(matching_outputs) != 1 or matching_outputs[0].amount_units <= 0:
+                continue
+            registration_output = matching_outputs[0]
+            if candidate.recipient != registration_output.address:
+                continue
+
+            registration_candidate = ContractEventCandidate(
+                contract_id=candidate.contract_id,
+                protocol_version=1,
+                sequence=1,
+                operation="REGISTER",
+                event_id=f"{transaction.txid}:{registration_output.output_index}",
+                txid=transaction.txid,
+                output_index=registration_output.output_index,
+                recipient=registration_output.address,
+                amount_units=registration_output.amount_units,
+                chain=self.chain,
+                network=self.network,
+                block_height=block.height,
+                block_hash=block.block_hash,
+                transaction_index=transaction_index,
             )
-            # Re-fetch by hash after spent-index authorization. get_blocks()
-            # proves the scanned range was canonical when read; this final
-            # lookup detects a same-height reorg during the authorization work.
-            fresh_block = self.reader.get_block_by_hash(
-                block.block_hash,
-                min_confirmations=self.min_confirmations,
-            )
-            if (
-                fresh_block.block_hash != block.block_hash
-                or fresh_block.height != block.height
-                or fresh_block.previous_block_hash != block.previous_block_hash
-                or fresh_block.confirmations < self.min_confirmations
-                or transaction_index >= len(fresh_block.transactions)
-                or fresh_block.transactions[transaction_index] != transaction
-            ):
-                raise ContractRegistrationAnchorError(
-                    "contract_registration_changed_before_authorization_complete"
-                )
-            # Revalidate the complete uniqueness search range after signer authorization.
-            for height, expected_hash in scanned_block_hashes:
-                canonical_hash = self.reader.get_canonical_block_hash(height)
+            try:
+                deltas = self.insight_deltas_reader.get_block_deltas(block.block_hash)
                 if (
-                    not isinstance(canonical_hash, str)
-                    or len(canonical_hash) != 64
-                    or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
-                    or canonical_hash.lower() != expected_hash
+                    deltas.block_hash != block.block_hash
+                    or deltas.height != block.height
+                    or deltas.confirmations < self.min_confirmations
+                    or deltas.confirmations != block.confirmations
+                    or deltas.previous_block_hash != block.previous_block_hash
                 ):
                     raise ContractRegistrationAnchorError(
-                        "contract_registration_history_changed_before_authorization_complete"
+                        "contract_registration_spent_index_block_mismatch"
                     )
+                self.sender_authorizer.authorize_candidate(
+                    registration_candidate,
+                    deltas,
+                    transaction,
+                    authorized_signer_addresses=policy["authorized_signer_addresses"],
+                )
+                # Re-fetch the exact REGISTER block after authorization.
+                fresh_block = self.reader.get_block_by_hash(
+                    block.block_hash,
+                    min_confirmations=self.min_confirmations,
+                )
+                if (
+                    fresh_block.block_hash != block.block_hash
+                    or fresh_block.height != block.height
+                    or fresh_block.previous_block_hash != block.previous_block_hash
+                    or fresh_block.confirmations < self.min_confirmations
+                    or transaction_index >= len(fresh_block.transactions)
+                    or fresh_block.transactions[transaction_index] != transaction
+                ):
+                    raise ContractRegistrationAnchorError(
+                        "contract_registration_changed_before_authorization_complete"
+                    )
+            except ContractEventSenderAuthorizationError:
+                # An unauthorized fake REGISTER is not authoritative and must
+                # not be able to DoS a different, correctly authorized one.
+                continue
+            except (
+                ZeroChainInsightDeltasError,
+                ValueError,
+                RuntimeError,
+            ) as exc:
+                raise ContractRegistrationAnchorError(str(exc)) from exc
+
+            valid_registrations.append(
+                (block, transaction, transaction_index, metadata)
+            )
+
+        # Authorization can take time. Revalidate the complete uniqueness
+        # search range and confirmed tip after all REGISTER candidates.
+        for height, expected_hash in scanned_block_hashes:
+            try:
+                canonical_hash = canonical_hash_reader(height)
+            except Exception as exc:
+                raise ContractRegistrationAnchorError(str(exc)) from exc
+            if (
+                not isinstance(canonical_hash, str)
+                or len(canonical_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+                or canonical_hash.lower() != expected_hash
+            ):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_history_changed_before_authorization_complete"
+                )
+        try:
             final_tip = self.reader.get_confirmed_tip_height(
                 min_confirmations=self.min_confirmations
             )
-            if type(final_tip) is not int or final_tip != confirmed_tip:
-                raise ContractRegistrationAnchorError(
-                    "contract_registration_tip_changed_before_authorization_complete"
-                )
-        except (
-            ContractEventSenderAuthorizationError,
-            ZeroChainInsightDeltasError,
-            ValueError,
-            RuntimeError,
-        ) as exc:
+        except Exception as exc:
             raise ContractRegistrationAnchorError(str(exc)) from exc
+        if type(final_tip) is not int or final_tip != confirmed_tip:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_tip_changed_before_authorization_complete"
+            )
 
+        if len(valid_registrations) != 1:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_not_unique"
+            )
         return True
