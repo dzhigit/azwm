@@ -1,7 +1,7 @@
 """Composition root for the ZeroChain host → AZVM event pipeline."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from azvm.chain_reader import ZeroChainBlockReader
@@ -64,7 +64,7 @@ def build_zerochain_host_runtime(
     azvm_timeout: float = 10.0,
     source_factory: Callable[[str], Any] = ZeroChainZMQHashBlockSource,
     rpc_opener: Callable[..., Any] | None = None,
-    post_json: Callable[[str, dict[str, Any], float], dict[str, Any]] | None = None,
+    post_json: Callable[[str, dict[str, Any], float, Mapping[str, str]], dict[str, Any]] | None = None,
 ) -> ZeroChainHostRuntime:
     """Build the real ZMQ → RPC → canonical block → AZVM → host callback path.
 
