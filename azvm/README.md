@@ -102,9 +102,11 @@ not the lifecycle-gated contract execution path. Production deployments should
 leave this flag unset.
 
 Container paths default to temporary local paths for development. The
-container image configures source files, lifecycle journal, and matrix state
-under `/data`; durable operation still requires a persistent volume mounted
-there. All current file stores remain single-process/single-writer.
+container image configures source files, lifecycle journal, matrix state, and
+the contract-address registry under `/data`; durable operation still requires
+a persistent volume mounted there. Losing the address registry would break
+address-first routing after restart. All current file stores remain
+single-process/single-writer.
 
 ## ZeroChain address-first contract execution
 
