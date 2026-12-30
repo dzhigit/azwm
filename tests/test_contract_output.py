@@ -112,3 +112,53 @@ def test_incoming_route_requires_zerochain_sequence():
         },
     )
     assert response.status_code == 422
+
+def test_incoming_route_returns_conflict_for_inactive_contract(tmp_path, monkeypatch):
+    contract_id = "INACTIVE_CONTRACT"
+    address = "ZinactiveContract"
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    addresses = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+    addresses.register(
+        contract_id=contract_id,
+        chain="ZeroChain",
+        network="testnet",
+        address=address,
+    )
+
+    monkeypatch.setattr(app_module, "contract_registry", lifecycle)
+    monkeypatch.setattr(app_module, "contract_sources", sources)
+    monkeypatch.setattr(app_module, "contract_addresses", addresses)
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress",
+        app_module.ContractTransactionIngress(
+            addresses, chain="ZeroChain", network="testnet"
+        ),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress_executor",
+        app_module.ApprovedContractTransactionExecutor(
+            lifecycle, sources, app_module.execute_lua
+        ),
+    )
+
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "d" * 64,
+            "sequence": 1,
+            "inputs": [],
+            "outputs": [{
+                "output_index": 0,
+                "amount_units": 150,
+                "script_hex": "76a914" + "11" * 20 + "88ac",
+                "address": address,
+            }],
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "contract_not_active"
+
