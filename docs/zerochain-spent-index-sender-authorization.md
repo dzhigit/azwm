@@ -57,10 +57,9 @@ This is a node-index view, not a separate consensus proof.
 
 ## Security boundary and remaining work
 
-1. The signer allowlist is passed explicitly to the authorizer. The durable
-   contract registration schema does not yet contain a versioned,
-   first-class signer policy. Existing opaque `signer_ref` remains opaque and
-   must not be interpreted as an address.
+1. The immutable policy registry is a local registration primitive only; it is
+   not yet part of the on-chain contract registration protocol. Existing
+   opaque `signer_ref` remains opaque and must not be interpreted as an address.
 2. The authorizer is not yet invoked by `ContractEventExecutionGate`. The
    current execution gate therefore remains chain/sequence verified but not
    sender-authorized. No real side effect may be enabled through it.
@@ -71,10 +70,10 @@ This is a node-index view, not a separate consensus proof.
    its behavior has only unit fixtures so far. The deployed node's exact
    version, network, experimental mode and `-insightexplorer`/spent-index
    availability have not been verified against a live/test node.
-5. Before wiring this into execution, add a versioned immutable signer policy
-   in contract registration, inject the network-specific resolver, invoke
-   sender authorization inside the execution gate, and revalidate both chain
-   identity and signer policy immediately before any synchronous effect.
+5. Before enabling execution, bind the policy hash/version to a verified
+   on-chain contract registration, inject the network-specific resolver,
+   invoke sender authorization inside the execution gate, and revalidate
+   chain identity and policy immediately before any synchronous effect.
    Keep the effect idempotent by event ID.
 
 This prototype does not change contract economics, matrix state, or payout
