@@ -332,3 +332,40 @@ def test_chain_anchor_is_required_for_signer_policy():
             signer_policy_registry=FakePolicyRegistry(),
             insight_deltas_reader=FakeDeltasReader(),
         )
+
+
+
+def test_registration_anchor_is_rechecked_after_final_event_verification():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+    anchor_calls = 0
+
+    def changing_anchor(candidate, policy):
+        nonlocal anchor_calls
+        anchor_calls += 1
+        return anchor_calls == 1
+
+    gate = ContractEventExecutionGate(
+        history,
+        sender_authorizer=FakeSenderAuthorizer(),
+        signer_policy_registry=FakePolicyRegistry(),
+        insight_deltas_reader=FakeDeltasReader(),
+        policy_anchor_verifier=changing_anchor,
+    )
+
+    with pytest.raises(
+        ContractEventExecutionGateError,
+        match="contract_event_signer_policy_anchor_changed_before_effect",
+    ):
+        gate.run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert anchor_calls == 2
+    assert len(history.verifier.calls) == 1
+    assert calls == []
