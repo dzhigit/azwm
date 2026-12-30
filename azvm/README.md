@@ -43,9 +43,10 @@ When both execution slots are occupied, the API responds with HTTP 503 and a
 
 This is an experimental sandbox, not a security-audited environment. Do not
 execute untrusted production contracts or authorize real asset transfers yet.
-The runtime has no wallet keys and does not connect to a ZeroChain node. Its
-address-first HTTP route only accepts transactions already delivered by a
-trusted host adapter; a live adapter is not implemented yet.
+The AZVM service has no wallet keys and does not connect to a ZeroChain node.
+A separate reusable ZeroChain host runtime is assembled under
+`integrations/zerochain/`; its live node endpoint, credentials, sequence
+policy, and submission callback have not yet been configured or exercised.
 
 ## Deploy to a separate Fly app
 
@@ -81,10 +82,12 @@ payment webhook.** It trusts the authenticated administrator's event payload
 and does not call the ZeroChain adapter. Do not treat a successful call as
 proof that a Mint or deposit exists on-chain. The read-only `ZeroChainInsightAdapter` and internal `IncomingEventProcessor`
 are legacy building blocks and are not called by the address-first route.
-`POST /contracts/address` and `POST /transactions/incoming` now provide the
-AZVM-side registration and execution API, but no live ZeroChain watcher or
-host adapter currently delivers transactions to it. Real incoming-payment
-processing is therefore not yet operational end to end.
+`POST /contracts/address` and `POST /transactions/incoming` provide the
+AZVM-side registration and execution API. Address writes require
+`AZVM_ADMIN_TOKEN`; incoming deliveries require the separate
+`AZVM_HOST_TOKEN` Bearer credential. The host runtime is implemented and
+covered by mocked end-to-end tests, but real incoming-payment processing is
+not yet operational against a configured production node.
 
 Contract source upload, registration and status transitions are currently
 admin-driven. There is no GitHub Actions webhook/runner integration or
@@ -105,10 +108,12 @@ there. All current file stores remain single-process/single-writer.
 
 ## ZeroChain address-first contract execution
 
-The current runtime route is `POST /transactions/incoming`. It accepts a
-transaction that has already been delivered by the trusted ZeroChain host
-adapter. AZVM does not fetch blocks, scan transaction history, decide
-confirmations, or use incoming OP_RETURN data to choose a contract.
+The current runtime route is `POST /transactions/incoming`. It requires
+`Authorization: Bearer <AZVM_HOST_TOKEN>` and accepts a transaction already
+validated and delivered by the trusted ZeroChain host. AZVM does not fetch
+blocks, scan transaction history, decide confirmations, or use incoming
+OP_RETURN data to choose a contract. The separate host runtime performs the
+ZMQ/RPC/history work before calling this endpoint.
 
 The route:
 1. Checks each delivered output address against the registered
@@ -138,16 +143,16 @@ Example incoming request:
 }
 ```
 
-A successful delivery returns `deliveries[]`; each item contains the Lua
+A successful authenticated delivery returns `deliveries[]`; each item contains the Lua
 `result` and its `transaction_request`. The request is marked
 `prepared_for_zerochain`. AZVM does not create or control addresses, sign,
 submit, or broadcast it. ZeroChain remains responsible for validating incoming
 transactions and for signing/submitting/broadcasting outgoing transactions.
 
 The HTTP route and current tests exercise the AZVM side with synthetic
-transactions. A live ZeroChain watcher/host adapter and real-node round trip
-are not yet implemented; do not describe this route as live blockchain
-integration.
+transactions. The ZeroChain host pipeline is assembled and mocked end to end,
+but no real-node round trip has been configured or exercised; do not describe
+this as live blockchain integration.
 
 ## Initial Matrix Engine
 
@@ -218,9 +223,10 @@ This is still not production authorization for real transfers. The current
 adapter queries one Insight service only; before payouts, the same transaction
 and canonical block must also be checked against a second independently
 operated ZeroChain full node or direct node RPC. The `/transactions/incoming` endpoint accepts transactions already delivered
-by a host adapter; it does not authenticate a ZeroChain node or independently
-validate chain inclusion. The host adapter is not yet implemented. AZVM still
-does not sign transactions or transfer funds. See
+by the authenticated host adapter; the Bearer token authenticates the host
+service, not the chain transaction itself. Canonical chain inclusion must be
+verified by the ZeroChain host before delivery. AZVM still does not sign
+transactions or transfer funds. See
 `docs/zerochain-transaction-verification.md`.
 
 
