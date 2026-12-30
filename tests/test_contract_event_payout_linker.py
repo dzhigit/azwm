@@ -59,6 +59,10 @@ def test_links_transactions_rebuilt_by_the_canonical_history_reader():
     )
 
     class Reader:
+        def get_confirmed_tip_height(self, *, min_confirmations):
+            assert min_confirmations == 2
+            return 10
+
         def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
             assert (start, end) == (10, 10)
             assert min_confirmations == 2
