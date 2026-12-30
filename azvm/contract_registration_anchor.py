@@ -215,6 +215,16 @@ class ContractRegistrationAnchorVerifier:
         )
         try:
             deltas = self.insight_deltas_reader.get_block_deltas(block.block_hash)
+            if (
+                deltas.block_hash != block.block_hash
+                or deltas.height != block.height
+                or deltas.confirmations < self.min_confirmations
+                or deltas.confirmations != block.confirmations
+                or deltas.previous_block_hash != block.previous_block_hash
+            ):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_spent_index_block_mismatch"
+                )
             self.sender_authorizer.authorize_candidate(
                 registration_candidate,
                 deltas,
