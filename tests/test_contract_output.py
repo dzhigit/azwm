@@ -19,6 +19,7 @@ function execute(input)
     return {
         operation = "PAYOUT",
         seen_sequence = input.sequence,
+        seen_history_source = input.contract_context.history_source,
         outputs = {
             { address = "Zrecipient", amount_units = amount }
         }
@@ -68,6 +69,14 @@ end
         json={
             "txid": "c" * 64,
             "sequence": 23,
+            "contract_context_by_id": {
+                contract_id: {
+                    "history_source": "test_canonical_chain",
+                    "confirmed_transactions": [
+                        {"txid": "1" * 64, "block_height": 10}
+                    ],
+                }
+            },
             "inputs": [],
             "outputs": [{
                 "output_index": 0,
@@ -81,6 +90,7 @@ end
     assert response.status_code == 200
     prepared = response.json()["deliveries"][0]["transaction_request"]
     assert response.json()["deliveries"][0]["result"]["seen_sequence"] == 23
+    assert response.json()["deliveries"][0]["result"]["seen_history_source"] == "test_canonical_chain"
     assert prepared["outputs"][0] == {
         "address": "Zrecipient",
         "amount_units": 135,
