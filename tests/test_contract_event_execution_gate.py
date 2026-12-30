@@ -47,6 +47,7 @@ class FakeHistory:
     def __init__(self, events, verification_error=None, tip_sequence=None):
         self.events = tuple(events)
         self.reader = FakeBlockReader(self.events)
+        self.min_confirmations = 2
         self.verifier = FakeVerifier(verification_error)
         self.calls = []
         self.tip_sequence = list(tip_sequence or [])
@@ -203,9 +204,10 @@ def test_final_reorg_check_blocks_effect():
         verification_error=ValueError("zerochain_block_not_canonical"),
     )
     calls = []
+    gate, authorizer = authorized_gate(history)
 
     with pytest.raises(ContractEventExecutionGateError, match="not_canonical"):
-        ContractEventExecutionGate(history).run_if_authorized(
+        gate.run_if_authorized(
             item,
             start_height=10,
             end_height=10,
