@@ -36,8 +36,8 @@ def link_contract_events_to_payouts(
     """Pair PAYOUT transactions with their earlier EVENT by shared sequence.
 
     History must be a complete canonical transaction range already read from
-    ZeroChain. An EVENT without a PAYOUT is retained as an unpaired event and
-    is not treated as a completed payment. Every PAYOUT must have exactly one
+    ZeroChain. An EVENT without a PAYOUT is left unpaired, omitted from the returned pairs,
+    and is not treated as a completed payment. Every PAYOUT must have exactly one
     earlier EVENT with the same contract ID, protocol version, and sequence.
     """
     events: dict[tuple[str, int, int], LocatedContractTransaction] = {}
