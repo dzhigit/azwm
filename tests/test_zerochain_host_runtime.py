@@ -1,6 +1,7 @@
 import json
 
 from integrations.zerochain.host_runtime import build_zerochain_host_runtime
+from integrations.zerochain.insight_history import InsightCanonicalContractHistoryProvider
 from integrations.zerochain.zmq_events import HashBlockNotification
 
 
@@ -168,5 +169,66 @@ def test_host_runtime_closes_source_when_configuration_fails():
         assert "zerochain_rpc_endpoint_invalid" in str(error)
     else:
         raise AssertionError("expected invalid RPC endpoint to fail")
+
+    assert sources[0].closed is True
+
+
+
+def test_host_runtime_can_build_canonical_history_provider_from_insight_configuration():
+    sources = []
+
+    def source_factory(endpoint):
+        source = FakeSource(endpoint)
+        sources.append(source)
+        return source
+
+    runtime = build_zerochain_host_runtime(
+        zmq_endpoint="tcp://127.0.0.1:28332",
+        rpc_endpoint="http://127.0.0.1:8232",
+        rpc_username="rpc-user",
+        rpc_password="rpc-password",
+        azvm_url="http://127.0.0.1:8000",
+        submit_prepared=lambda _: None,
+        sequence_provider=lambda *_: 1,
+        insight_history_api_url="https://insight.example/insight-api-zero",
+        contract_addresses_by_id={"MATRIX_139": "Zcontract"},
+        source_factory=source_factory,
+    )
+
+    assert isinstance(
+        runtime.worker.contract_context_provider,
+        InsightCanonicalContractHistoryProvider,
+    )
+    assert runtime.worker.contract_context_provider.addresses_by_contract_id == {
+        "MATRIX_139": "Zcontract"
+    }
+    runtime.close()
+    assert sources[0].closed is True
+
+
+def test_host_runtime_rejects_partial_history_provider_configuration():
+    sources = []
+
+    def source_factory(endpoint):
+        source = FakeSource(endpoint)
+        sources.append(source)
+        return source
+
+    try:
+        build_zerochain_host_runtime(
+            zmq_endpoint="tcp://127.0.0.1:28332",
+            rpc_endpoint="http://127.0.0.1:8232",
+            rpc_username="rpc-user",
+            rpc_password="rpc-password",
+            azvm_url="http://127.0.0.1:8000",
+            submit_prepared=lambda _: None,
+            sequence_provider=lambda *_: 1,
+            insight_history_api_url="https://insight.example/insight-api-zero",
+            source_factory=source_factory,
+        )
+    except ValueError as error:
+        assert "zerochain_history_provider_configuration_incomplete" in str(error)
+    else:
+        raise AssertionError("expected incomplete history provider configuration to fail")
 
     assert sources[0].closed is True
