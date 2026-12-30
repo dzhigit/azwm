@@ -39,10 +39,15 @@ the compact ASCII envelope; the complete script is checked against the
    P2PKH address and must be in the registered allowlist. Every input must
    satisfy the policy; a single unknown, unauthorized, shielded, or unsupported
    input rejects the transaction.
-6. The REGISTER verifier independently rebuilds the canonical history range,
-   requires one earlier REGISTER for this contract, checks the exact registered
-   contract output, verifies all REGISTER inputs against the committed policy,
-   and re-fetches the exact REGISTER block after spent-index authorization.
+6. The REGISTER verifier independently rebuilds the full bounded canonical
+   search range, validates block order/parent links/confirmations, rechecks
+   every scanned height against the active chain, and verifies the confirmed
+   tip is stable. It requires one earlier REGISTER for this contract, checks
+   the exact registered contract output, verifies all REGISTER inputs against
+   the committed policy, then rechecks the full search range and confirmed tip
+   again after spent-index authorization. This second range pass protects the
+   uniqueness decision from a reorg in an earlier scanned block; the exact
+   REGISTER block is also re-fetched by hash after authorization.
 7. The execution gate performs fresh EVENT verification after sender
    authorization, rechecks REGISTER, verifies EVENT again to catch same-height
    reorgs, and checks the confirmed tip before invoking a synchronous effect.
