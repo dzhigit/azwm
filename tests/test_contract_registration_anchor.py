@@ -343,16 +343,12 @@ def test_rejects_register_transaction_after_event_in_same_block(tmp_path):
 
 def test_rejects_duplicate_register_markers_for_contract(tmp_path):
     verifier, policy = setup(tmp_path)
+    first = _register_tx(policy["policy_hash"])
     duplicate = _register_tx(policy["policy_hash"], txid="6" * 64)
-    verifier.reader.blocks = (
-        ScannedBlock(
-            REGISTER_BLOCK_HASH,
-            10,
-            5,
-            PARENT,
-            (_register_tx(policy["policy_hash"]), duplicate),
-        ),
-        verifier.reader.blocks[1],
+    _replace_register_transactions(
+        verifier,
+        (first, duplicate),
+        (SIGNER, SIGNER),
     )
 
     with pytest.raises(
