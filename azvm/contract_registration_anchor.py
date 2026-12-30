@@ -309,6 +309,24 @@ class ContractRegistrationAnchorVerifier:
                 transaction,
                 authorized_signer_addresses=policy["authorized_signer_addresses"],
             )
+            # Re-fetch by hash after spent-index authorization. get_blocks()
+            # proves the scanned range was canonical when read; this final
+            # lookup detects a same-height reorg during the authorization work.
+            fresh_block = self.reader.get_block_by_hash(
+                block.block_hash,
+                min_confirmations=self.min_confirmations,
+            )
+            if (
+                fresh_block.block_hash != block.block_hash
+                or fresh_block.height != block.height
+                or fresh_block.previous_block_hash != block.previous_block_hash
+                or fresh_block.confirmations < self.min_confirmations
+                or transaction_index >= len(fresh_block.transactions)
+                or fresh_block.transactions[transaction_index] != transaction
+            ):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_changed_before_authorization_complete"
+                )
         except (
             ContractEventSenderAuthorizationError,
             ZeroChainInsightDeltasError,
