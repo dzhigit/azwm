@@ -19,7 +19,10 @@ class AZVMDeliveryError(RuntimeError):
 
 
 def _post_json(
-    url: str, payload: dict[str, Any], timeout: float, *, host_token: str
+    url: str,
+    payload: dict[str, Any],
+    timeout: float,
+    headers: Mapping[str, str],
 ) -> dict[str, Any]:
     body = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
     request = Request(
@@ -28,7 +31,7 @@ def _post_json(
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "Authorization": f"Bearer {host_token}",
+            **dict(headers),
         },
         method="POST",
     )
@@ -56,7 +59,7 @@ class ZeroChainAZVMAdapter:
         *,
         host_token: str,
         timeout: float = 10.0,
-        post_json: Callable[[str, dict[str, Any], float], dict[str, Any]] | None = None,
+        post_json: Callable[[str, dict[str, Any], float, Mapping[str, str]], dict[str, Any]] | None = None,
     ) -> None:
         if not isinstance(azvm_url, str) or not azvm_url.startswith(("http://", "https://")):
             raise ValueError("azvm_url_invalid")
@@ -72,11 +75,7 @@ class ZeroChainAZVMAdapter:
         self.host_token = host_token
         if post_json is not None and not callable(post_json):
             raise ValueError("post_json_invalid")
-        self.post_json = post_json or (
-            lambda url, payload, timeout: _post_json(
-                url, payload, timeout, host_token=self.host_token
-            )
-        )
+        self.post_json = post_json or _post_json
 
     def process_confirmed_transaction(
         self,
@@ -111,7 +110,12 @@ class ZeroChainAZVMAdapter:
                 raise ValueError("zerochain_contract_context_invalid")
             payload["contract_context_by_id"] = contract_context_by_id
 
-        response = self.post_json(self.azvm_url, payload, self.timeout)
+        response = self.post_json(
+            self.azvm_url,
+            payload,
+            self.timeout,
+            {"Authorization": f"Bearer {self.host_token}"},
+        )
         deliveries = response.get("deliveries")
         if not isinstance(deliveries, list):
             raise AZVMDeliveryError("azvm_deliveries_missing")
