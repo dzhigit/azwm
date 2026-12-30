@@ -104,9 +104,9 @@ class ContractSignerPolicyRegistry:
         network = _identifier(
             record.get("network"), "contract_signer_policy_network_invalid"
         )
-        if record.get("schema_version") != _POLICY_SCHEMA:
+        if type(record.get("schema_version")) is not int or record.get("schema_version") != _POLICY_SCHEMA:
             raise ContractSignerPolicyError("contract_signer_policy_schema_unsupported")
-        if record.get("policy_version") != 1 or record.get("mode") != _POLICY_MODE:
+        if type(record.get("policy_version")) is not int or record.get("policy_version") != 1 or record.get("mode") != _POLICY_MODE:
             raise ContractSignerPolicyError("contract_signer_policy_version_invalid")
         signers = _signers(record.get("authorized_signer_addresses", ()))
         payload = _canonical_payload(contract_id, chain, network, signers)
