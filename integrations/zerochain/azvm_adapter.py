@@ -69,6 +69,7 @@ class ZeroChainAZVMAdapter:
         sequence: int,
         inputs: list[dict[str, Any]],
         outputs: list[dict[str, Any]],
+        contract_context_by_id: dict[str, dict[str, Any]] | None = None,
     ) -> list[Any]:
         """Pass a confirmed canonical transaction through AZVM and submit requests.
 
@@ -82,11 +83,19 @@ class ZeroChainAZVMAdapter:
         if not isinstance(inputs, list) or not isinstance(outputs, list) or not outputs:
             raise ValueError("zerochain_transaction_io_invalid")
 
-        response = self.post_json(
-            self.azvm_url,
-            {"txid": txid, "sequence": sequence, "inputs": inputs, "outputs": outputs},
-            self.timeout,
-        )
+        payload = {"txid": txid, "sequence": sequence, "inputs": inputs, "outputs": outputs}
+        if contract_context_by_id is not None:
+            if (
+                not isinstance(contract_context_by_id, dict)
+                or any(
+                    not isinstance(contract_id, str) or not isinstance(context, dict)
+                    for contract_id, context in contract_context_by_id.items()
+                )
+            ):
+                raise ValueError("zerochain_contract_context_invalid")
+            payload["contract_context_by_id"] = contract_context_by_id
+
+        response = self.post_json(self.azvm_url, payload, self.timeout)
         deliveries = response.get("deliveries")
         if not isinstance(deliveries, list):
             raise AZVMDeliveryError("azvm_deliveries_missing")
