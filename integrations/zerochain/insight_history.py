@@ -240,7 +240,9 @@ class InsightCanonicalContractHistoryProvider:
                 "history_lookup": "zerochain_insight_address_index",
                 "transaction_verification": "zerochain_canonical_rpc",
                 "address": address,
+                "through_block_hash": current_block.block_hash,
                 "through_block_height": current_block.height,
+                "through_transaction_index": current_index,
                 "confirmed_transactions": history,
             }
         return result
