@@ -28,6 +28,7 @@ def transaction_input(delivery: IncomingContractTransaction) -> dict[str, Any]:
         "chain": delivery.chain,
         "network": delivery.network,
         "event_id": delivery.event_id,
+        "sequence": delivery.sequence,
         "transaction": {
             "txid": tx.txid,
             "inputs": [
