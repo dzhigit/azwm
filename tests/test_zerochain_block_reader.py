@@ -275,3 +275,38 @@ def test_reader_rejects_invalid_canonical_hash_during_range_validation():
         ZeroChainBlockReadError, match="zerochain_canonical_block_hash_invalid"
     ):
         reader.get_blocks(100, 100)
+
+
+
+def test_reader_returns_latest_height_meeting_confirmation_floor():
+    calls = []
+
+    def rpc_call(method, params):
+        calls.append((method, params))
+        assert method == "getblockcount"
+        assert params == []
+        return 100
+
+    reader = ZeroChainBlockReader(rpc_call)
+    assert reader.get_confirmed_tip_height(min_confirmations=3) == 98
+    assert calls == [("getblockcount", [])]
+
+
+@pytest.mark.parametrize("tip_height", [-1, True, 1.5, "100"])
+def test_reader_rejects_invalid_chain_tip_height(tip_height):
+    reader = ZeroChainBlockReader(lambda method, params: tip_height)
+    with pytest.raises(ZeroChainBlockReadError, match="chain_tip_height_invalid"):
+        reader.get_confirmed_tip_height()
+
+
+@pytest.mark.parametrize("confirmations", [0, True, 1.5])
+def test_reader_rejects_invalid_confirmed_tip_policy(confirmations):
+    reader = ZeroChainBlockReader(lambda method, params: 100)
+    with pytest.raises(ValueError, match="min_confirmations_invalid"):
+        reader.get_confirmed_tip_height(min_confirmations=confirmations)
+
+
+def test_reader_rejects_confirmed_tip_when_chain_is_too_short():
+    reader = ZeroChainBlockReader(lambda method, params: 1)
+    with pytest.raises(ZeroChainBlockReadError, match="confirmed_tip_unavailable"):
+        reader.get_confirmed_tip_height(min_confirmations=3)
