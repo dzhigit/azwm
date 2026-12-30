@@ -1,0 +1,221 @@
+"""Verify a contract's signer-policy commitment from canonical ZeroChain history.
+
+The local policy registry supplies the full policy document; the chain's
+confirmed REGISTER marker commits to its SHA-256 digest. The policy is trusted
+only when the exact REGISTER transaction is canonical, precedes the EVENT,
+pays the registered contract address, and its every transparent P2PKH input
+belongs to the committed signer allowlist.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .chain_reader import ZeroChainBlockReader
+from .contract_event_authorization import (
+    ContractEventSenderAuthorizer,
+    ContractEventSenderAuthorizationError,
+)
+from .contract_event_router import ContractEventCandidate
+from .insight_deltas_reader import (
+    ZeroChainInsightDeltasReader,
+    ZeroChainInsightDeltasError,
+)
+from .registry import ContractAddressRegistry
+
+
+class ContractRegistrationAnchorError(ValueError):
+    """Raised when no unique, valid chain-anchored registration exists."""
+
+
+class ContractRegistrationAnchorVerifier:
+    """Callable policy-anchor verifier for ContractEventExecutionGate.
+
+    The first version intentionally supports one chain-anchored contract
+    payment address per contract identity. Additional addresses require their
+    own versioned on-chain registration operation; local-only addresses do not
+    become eligible merely by appearing in ContractAddressRegistry.
+    """
+
+    def __init__(
+        self,
+        reader: ZeroChainBlockReader,
+        address_registry: ContractAddressRegistry,
+        sender_authorizer: ContractEventSenderAuthorizer,
+        insight_deltas_reader: ZeroChainInsightDeltasReader,
+        *,
+        chain: str,
+        network: str,
+        registration_start_height: int,
+        expected_previous_hash: str,
+        min_confirmations: int = 2,
+    ):
+        if not isinstance(chain, str) or not chain.strip():
+            raise ValueError("contract_registration_chain_invalid")
+        if not isinstance(network, str) or not network.strip():
+            raise ValueError("contract_registration_network_invalid")
+        if type(registration_start_height) is not int or registration_start_height < 0:
+            raise ValueError("contract_registration_start_height_invalid")
+        if (
+            not isinstance(expected_previous_hash, str)
+            or len(expected_previous_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in expected_previous_hash)
+        ):
+            raise ValueError("contract_registration_parent_hash_invalid")
+        if type(min_confirmations) is not int or min_confirmations < 1:
+            raise ValueError("contract_registration_confirmations_invalid")
+        self.reader = reader
+        self.address_registry = address_registry
+        self.sender_authorizer = sender_authorizer
+        self.insight_deltas_reader = insight_deltas_reader
+        self.chain = chain
+        self.network = network
+        self.registration_start_height = registration_start_height
+        self.expected_previous_hash = expected_previous_hash.lower()
+        self.min_confirmations = min_confirmations
+
+    def __call__(self, candidate: ContractEventCandidate, policy: dict[str, Any]) -> bool:
+        if not isinstance(candidate, ContractEventCandidate):
+            raise ContractRegistrationAnchorError("contract_registration_candidate_invalid")
+        if not isinstance(policy, dict):
+            raise ContractRegistrationAnchorError("contract_registration_policy_invalid")
+        if candidate.chain != self.chain or candidate.network != self.network:
+            raise ContractRegistrationAnchorError("contract_registration_network_mismatch")
+        if (
+            policy.get("contract_id") != candidate.contract_id
+            or policy.get("chain") != self.chain
+            or policy.get("network") != self.network
+            or type(policy.get("schema_version")) is not int
+            or policy.get("schema_version") != 1
+            or type(policy.get("policy_version")) is not int
+            or policy.get("policy_version") != 1
+            or policy.get("mode") != "ALL_INPUTS_P2PKH_ALLOWLIST"
+            or not isinstance(policy.get("policy_hash"), str)
+            or len(policy["policy_hash"]) != 64
+            or any(char not in "0123456789abcdef" for char in policy["policy_hash"])
+        ):
+            raise ContractRegistrationAnchorError("contract_registration_policy_invalid")
+
+        try:
+            confirmed_tip = self.reader.get_confirmed_tip_height(
+                min_confirmations=self.min_confirmations
+            )
+            if candidate.block_height > confirmed_tip:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_event_above_confirmed_tip"
+                )
+            blocks = self.reader.get_blocks(
+                self.registration_start_height,
+                candidate.block_height,
+                min_confirmations=self.min_confirmations,
+                expected_previous_hash=self.expected_previous_hash,
+            )
+        except ContractRegistrationAnchorError:
+            raise
+        except (ValueError, RuntimeError) as exc:
+            raise ContractRegistrationAnchorError(str(exc)) from exc
+
+        registrations: list[tuple[Any, Any, int, dict[str, Any]]] = []
+        for block in blocks:
+            for transaction_index, transaction in enumerate(block.transactions):
+                markers = [
+                    output for output in transaction.outputs
+                    if output.has_contract_marker
+                ]
+                register_markers = [
+                    output for output in markers
+                    if output.contract_operation == "REGISTER"
+                ]
+                if not register_markers:
+                    continue
+                if len(markers) != 1 or len(register_markers) != 1:
+                    raise ContractRegistrationAnchorError(
+                        "contract_registration_marker_ambiguous"
+                    )
+                metadata = register_markers[0].contract_metadata
+                if metadata is None:
+                    raise ContractRegistrationAnchorError(
+                        "contract_registration_metadata_invalid"
+                    )
+                if metadata["contract_id"] != candidate.contract_id:
+                    continue
+                registrations.append((block, transaction, transaction_index, metadata))
+
+        if len(registrations) != 1:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_not_unique"
+            )
+
+        block, transaction, transaction_index, metadata = registrations[0]
+        if (block.height, transaction_index) >= (
+            candidate.block_height,
+            candidate.transaction_index,
+        ):
+            raise ContractRegistrationAnchorError(
+                "contract_registration_not_before_event"
+            )
+        if (
+            metadata.get("protocol_version") != 1
+            or metadata.get("sequence") != 1
+            or metadata.get("policy_hash") != policy["policy_hash"]
+        ):
+            raise ContractRegistrationAnchorError(
+                "contract_registration_policy_commitment_mismatch"
+            )
+
+        registered = self.address_registry.addresses_for(candidate.contract_id)
+        registered_addresses = {
+            item["address"]
+            for item in registered
+            if item.get("chain") == self.chain and item.get("network") == self.network
+        }
+        if not registered_addresses:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_address_not_registered"
+            )
+        matching_outputs = [
+            output for output in transaction.outputs
+            if output.address in registered_addresses
+        ]
+        if len(matching_outputs) != 1 or matching_outputs[0].amount_units <= 0:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_output_ambiguous"
+            )
+        registration_output = matching_outputs[0]
+        if candidate.recipient != registration_output.address:
+            raise ContractRegistrationAnchorError(
+                "contract_registration_event_address_mismatch"
+            )
+
+        registration_candidate = ContractEventCandidate(
+            contract_id=candidate.contract_id,
+            protocol_version=int(metadata["protocol_version"]),
+            sequence=int(metadata["sequence"]),
+            operation="REGISTER",
+            event_id=f"{transaction.txid}:{registration_output.output_index}",
+            txid=transaction.txid,
+            output_index=registration_output.output_index,
+            recipient=registration_output.address,
+            amount_units=registration_output.amount_units,
+            chain=self.chain,
+            network=self.network,
+            block_height=block.height,
+            block_hash=block.block_hash,
+            transaction_index=transaction_index,
+        )
+        try:
+            deltas = self.insight_deltas_reader.get_block_deltas(block.block_hash)
+            self.sender_authorizer.authorize_candidate(
+                registration_candidate,
+                deltas,
+                transaction,
+                authorized_signer_addresses=policy["authorized_signer_addresses"],
+            )
+        except (
+            ContractEventSenderAuthorizationError,
+            ZeroChainInsightDeltasError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            raise ContractRegistrationAnchorError(str(exc)) from exc
+
+        return True
