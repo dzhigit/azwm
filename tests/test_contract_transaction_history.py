@@ -91,18 +91,35 @@ def test_rebuilds_all_contract_operations_in_chain_order_without_persisting():
     assert reader.calls == [(10, 11, 3, PARENT)]
 
 
-@pytest.mark.parametrize(
-    "transactions",
-    [
-        (make_tx("a", 2),),
-        (make_tx("a", 1), make_tx("b", 1)),
-        (make_tx("a", 1), make_tx("a", 2)),
-        (make_tx("a", 1), make_tx("b", 3)),
-    ],
-)
-def test_rejects_gap_duplicate_sequence_or_duplicate_txid(transactions):
-    reader = Reader([make_block(10, *transactions)])
-    with pytest.raises(ContractTransactionHistoryError):
+def test_keeps_operation_sequences_independent_and_preserves_chain_order():
+    reader = Reader([
+        make_block(
+            10,
+            make_tx("a", 1, "REGISTER"),
+            make_tx("b", 1, "EVENT"),
+            make_tx("c", 3, "EVENT"),
+            make_tx("d", 1, "PAYOUT"),
+        )
+    ])
+    history = ContractTransactionHistoryReader(reader).load(
+        contract_id=CONTRACT,
+        start_height=10,
+        end_height=10,
+        expected_previous_hash=PARENT,
+    )
+
+    assert [
+        (item.transaction.operation, item.transaction.sequence)
+        for item in history
+    ] == [("REGISTER", 1), ("EVENT", 1), ("EVENT", 3), ("PAYOUT", 1)]
+
+
+def test_rejects_duplicate_txid_in_contract_history():
+    reader = Reader([make_block(10, make_tx("a", 1), make_tx("a", 2))])
+    with pytest.raises(
+        ContractTransactionHistoryError,
+        match="contract_transaction_history_duplicate_txid",
+    ):
         ContractTransactionHistoryReader(reader).load(
             contract_id=CONTRACT,
             start_height=10,
@@ -124,13 +141,12 @@ def test_fails_closed_when_zerochain_cannot_supply_history():
         )
 
 
-def test_validates_activation_boundary_and_first_sequence():
+def test_validates_activation_boundary():
     reader = Reader([make_block(10, make_tx("a", 1))])
     history = ContractTransactionHistoryReader(reader).load(
         contract_id=CONTRACT,
         start_height=10,
         end_height=10,
         expected_previous_hash=PARENT,
-        first_sequence=1,
     )
     assert len(history) == 1
