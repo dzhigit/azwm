@@ -52,7 +52,15 @@ Unchanged economics:
 
 `contracts/matrix_139.lua` currently accepts a caller-supplied `state` object. `azvm/matrix.py` currently persists that object and related records through `FileStateStore`. These are prototype/test mechanisms only, not the production truth model. They must not be used as fallback when ZeroChain reads fail.
 
-The complete transaction-chain reader and EVENT/PAYOUT sequence linker now exist as read-only primitives. The current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
+The complete transaction-chain reader and EVENT/PAYOUT sequence linker now exist as read-only primitives. The current code inspection narrows the gap:
+
+- The existing `EVENT` router recognizes one contract marker and one registered-contract output. It records that output's address and amount, but does not put the payer/participant or referrer into `ContractEventCandidate`.
+- `getblockdeltas` can expose transparent input prevout addresses. The existing authorizer uses them to check the contract's registered signer allowlist; that is not yet a rule assigning the Mint participant or referrer.
+- The OP_RETURN envelope explicitly says an `EVENT` and its resulting `PAYOUT` share contract ID, protocol version, and event sequence. The new linker enforces that relation and requires the PAYOUT to follow the EVENT.
+- The `PAYOUT` transaction exposes actual outputs, but the current protocol docs do not define which output is the 15-unit referrer allocation versus a matrix payout. Amount 15 is ambiguous because it is also the level-3 payout amount. Output order/role must not be guessed.
+- The Lua prototype receives `event.participant` and `event.referrer` from caller-supplied input. Those values are not proven by the current on-chain event envelope.
+
+The current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
 - participant enrollment and referrer identity;
 - the distinction between a qualifying Mint and unrelated transfers;
 - which PAYOUT outputs are referrer allocations versus matrix participant payouts, and how those outputs bind to ordered recipients and amounts;
