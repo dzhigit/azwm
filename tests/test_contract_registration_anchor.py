@@ -80,13 +80,31 @@ def _event_candidate(*, recipient=CONTRACT_ADDRESS, height=11, block_hash=EVENT_
 
 
 class FakeReader:
-    def __init__(self, blocks, *, tip=11):
+    def __init__(self, blocks, *, tip=11, tip_values=None, canonical_hash_sequences=None):
         self.blocks = tuple(blocks)
         self.tip = tip
+        self.tip_values = list(tip_values or [])
+        self.canonical_hash_sequences = {
+            height: list(values)
+            for height, values in (canonical_hash_sequences or {}).items()
+        }
         self.fresh_block_override = None
 
     def get_confirmed_tip_height(self, *, min_confirmations):
+        if self.tip_values:
+            return self.tip_values.pop(0)
         return self.tip
+
+    def get_canonical_block_hash(self, height):
+        sequence = self.canonical_hash_sequences.get(height)
+        if sequence:
+            if len(sequence) > 1:
+                return sequence.pop(0)
+            return sequence[0]
+        matches = [block for block in self.blocks if block.height == height]
+        if len(matches) != 1:
+            raise RuntimeError("fake_canonical_height_not_found")
+        return matches[0].block_hash
 
     def get_block_by_hash(self, block_hash, *, min_confirmations):
         if self.fresh_block_override is not None:
@@ -409,3 +427,40 @@ def test_register_script_builder_rejects_tampered_policy_document(tmp_path):
         match="contract_registration_policy_hash_invalid",
     ):
         build_register_op_return_script(altered)
+
+
+def test_rejects_registration_search_range_reorg_before_authorization(tmp_path):
+    verifier, policy = setup(tmp_path)
+    verifier.reader.canonical_hash_sequences = {
+        10: [REGISTER_BLOCK_HASH, "f" * 64],
+    }
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_history_block_not_canonical",
+    ):
+        verifier(_event_candidate(), policy)
+
+
+def test_rejects_registration_search_range_reorg_during_authorization(tmp_path):
+    verifier, policy = setup(tmp_path)
+    verifier.reader.canonical_hash_sequences = {
+        10: [REGISTER_BLOCK_HASH, REGISTER_BLOCK_HASH, "f" * 64],
+    }
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_history_changed_before_authorization_complete",
+    ):
+        verifier(_event_candidate(), policy)
+
+
+def test_rejects_confirmed_tip_change_during_registration_authorization(tmp_path):
+    verifier, policy = setup(tmp_path)
+    verifier.reader.tip_values = [11, 11, 12]
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_tip_changed_before_authorization_complete",
+    ):
+        verifier(_event_candidate(), policy)
