@@ -1,0 +1,2 @@
+# Dependencies for the ZeroChain-side host adapter (not the AZVM service image).
+pyzmq==27.3.0
