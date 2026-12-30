@@ -42,15 +42,16 @@ def located(tx_char, operation, sequence, *, version=1, height=10, index=0):
 
 
 def test_links_transactions_rebuilt_by_the_canonical_history_reader():
-    event = located("a", "EVENT", 7, height=10, index=0)
-    payout = located("b", "PAYOUT", 7, height=10, index=1)
+    registration = located("c", "REGISTER", 1, height=10, index=0)
+    event = located("a", "EVENT", 7, height=10, index=1)
+    payout = located("b", "PAYOUT", 7, height=10, index=2)
     raw_transactions = tuple(
         ScannedTransaction(
             item.transaction.txid,
             (ScannedInput("ff" * 32, 0, False),),
             item.transaction.outputs,
         )
-        for item in (event, payout)
+        for item in (registration, event, payout)
     )
     block = ScannedBlock(
         block_hash="11" * 32,
@@ -82,6 +83,8 @@ def test_links_transactions_rebuilt_by_the_canonical_history_reader():
         start_height=10,
         end_height=10,
         expected_previous_hash="00" * 32,
+        activation_txid="c" * 64,
+        activation_transaction_index=0,
     )
 
     pairs = link_contract_events_to_payouts(history)
