@@ -50,14 +50,15 @@ def test_history_provider_returns_only_prior_transactions_verified_from_canonica
     def opener(request, timeout):
         calls.append((request.full_url, timeout))
         return FakeResponse({
-            "totalItems": 4,
+            "totalItems": 5,
             "from": 0,
-            "to": 4,
+            "to": 5,
             "items": [
                 {"txid": previous.txid, "blockhash": old_block.block_hash, "blockheight": 122},
                 {"txid": same_block_previous.txid, "blockhash": current_block.block_hash, "blockheight": 123},
                 {"txid": current.txid, "blockhash": current_block.block_hash, "blockheight": 123},
                 {"txid": same_block_future.txid, "blockhash": current_block.block_hash, "blockheight": 123},
+                {"txid": "9" * 64, "blockheight": -1, "confirmations": 0},
             ],
         })
 
