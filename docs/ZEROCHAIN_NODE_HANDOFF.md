@@ -52,6 +52,7 @@ the same revision, configuration, wallet availability, or RPC permissions.
 
 ## Implemented components
 
+- `integrations/zerochain/requirements.txt`: standalone ZeroChain host dependency (`pyzmq`); install this in the node-side host environment, not as an AZVM runtime responsibility.
 - `integrations/zerochain/zmq_events.py`: `ZeroChainZMQHashBlockSource`
   subscriber and strict three-frame `hashblock` decoder. The 4-byte publisher
   counter is diagnostic only. Tests: `tests/test_zerochain_zmq_events.py`.
