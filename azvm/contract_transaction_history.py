@@ -79,7 +79,7 @@ class ContractTransactionHistoryReader:
             )
         try:
             tip_before = tip_reader(min_confirmations=self.min_confirmations)
-        except (ValueError, RuntimeError) as exc:
+        except Exception as exc:
             raise ContractTransactionHistoryError(str(exc)) from exc
         if type(tip_before) is not int or tip_before < 0:
             raise ContractTransactionHistoryError(
@@ -90,62 +90,96 @@ class ContractTransactionHistoryReader:
                 "contract_transaction_history_tip_mismatch"
             )
 
-        try:
-            blocks = self.reader.get_blocks(
-                start_height,
-                end_height,
-                min_confirmations=self.min_confirmations,
-                expected_previous_hash=expected_previous_hash,
-            )
-        except (ValueError, RuntimeError) as exc:
-            raise ContractTransactionHistoryError(str(exc)) from exc
-
-        expected_count = end_height - start_height + 1
-        if len(blocks) != expected_count:
+        max_blocks = getattr(self.reader, "max_blocks", None)
+        if type(max_blocks) is not int or max_blocks < 1:
             raise ContractTransactionHistoryError(
-                "contract_transaction_history_incomplete"
+                "contract_transaction_history_batch_limit_invalid"
+            )
+        canonical_hash_reader = getattr(
+            self.reader, "get_canonical_block_hash", None
+        )
+        if not callable(canonical_hash_reader):
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_canonical_hash_unavailable"
             )
 
         located: list[LocatedContractTransaction] = []
         seen_txids: set[str] = set()
+        block_hashes: list[tuple[int, str]] = []
         expected_height = start_height
         expected_parent = expected_previous_hash.lower()
 
-        for block in blocks:
+        while expected_height <= end_height:
+            chunk_end = min(end_height, expected_height + max_blocks - 1)
+            try:
+                blocks = self.reader.get_blocks(
+                    expected_height,
+                    chunk_end,
+                    min_confirmations=self.min_confirmations,
+                    expected_previous_hash=expected_parent,
+                )
+            except Exception as exc:
+                raise ContractTransactionHistoryError(str(exc)) from exc
+
+            expected_count = chunk_end - expected_height + 1
+            if len(blocks) != expected_count:
+                raise ContractTransactionHistoryError(
+                    "contract_transaction_history_incomplete"
+                )
+
+            for block in blocks:
+                if (
+                    block.height != expected_height
+                    or block.previous_block_hash != expected_parent
+                    or block.confirmations < self.min_confirmations
+                ):
+                    raise ContractTransactionHistoryError(
+                        "contract_transaction_history_chain_invalid"
+                    )
+                for transaction_index, raw_tx in enumerate(block.transactions):
+                    try:
+                        parsed = extract_contract_transaction(
+                            raw_tx, contract_id=contract_id
+                        )
+                    except ValueError as exc:
+                        raise ContractTransactionHistoryError(str(exc)) from exc
+                    if parsed is None:
+                        continue
+                    if parsed.txid in seen_txids:
+                        raise ContractTransactionHistoryError(
+                            "contract_transaction_history_duplicate_txid"
+                        )
+                    seen_txids.add(parsed.txid)
+                    located.append(LocatedContractTransaction(
+                        block_height=block.height,
+                        block_hash=block.block_hash,
+                        transaction_index=transaction_index,
+                        transaction=parsed,
+                    ))
+                block_hashes.append((block.height, block.block_hash))
+                expected_height += 1
+                expected_parent = block.block_hash
+
+        # A later chunk can be read after an earlier chunk has been reorganized.
+        # Re-check every height against the active chain after the full replay.
+        for height, expected_hash in block_hashes:
+            try:
+                canonical_hash = canonical_hash_reader(height)
+            except Exception as exc:
+                raise ContractTransactionHistoryError(str(exc)) from exc
             if (
-                block.height != expected_height
-                or block.previous_block_hash != expected_parent
-                or block.confirmations < self.min_confirmations
+                not isinstance(canonical_hash, str)
+                or len(canonical_hash) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+                or canonical_hash.lower() != expected_hash
             ):
                 raise ContractTransactionHistoryError(
-                    "contract_transaction_history_chain_invalid"
+                    "contract_transaction_history_block_not_canonical"
                 )
-            for transaction_index, raw_tx in enumerate(block.transactions):
-                try:
-                    parsed = extract_contract_transaction(
-                        raw_tx, contract_id=contract_id
-                    )
-                except ValueError as exc:
-                    raise ContractTransactionHistoryError(str(exc)) from exc
-                if parsed is None:
-                    continue
-                if parsed.txid in seen_txids:
-                    raise ContractTransactionHistoryError(
-                        "contract_transaction_history_duplicate_txid"
-                    )
-                seen_txids.add(parsed.txid)
-                located.append(LocatedContractTransaction(
-                    block_height=block.height,
-                    block_hash=block.block_hash,
-                    transaction_index=transaction_index,
-                    transaction=parsed,
-                ))
-            expected_height += 1
-            expected_parent = block.block_hash
 
         try:
             tip_after = tip_reader(min_confirmations=self.min_confirmations)
-        except (ValueError, RuntimeError) as exc:
+        except Exception as exc:
             raise ContractTransactionHistoryError(str(exc)) from exc
         if type(tip_after) is not int or tip_after < 0:
             raise ContractTransactionHistoryError(
