@@ -9,6 +9,7 @@ belongs to the committed signer allowlist.
 from __future__ import annotations
 
 from typing import Any
+import re
 
 from .chain_reader import ZeroChainBlockReader
 from .contract_event_authorization import (
@@ -29,6 +30,60 @@ from .contract_signer_policy import (
 
 class ContractRegistrationAnchorError(ValueError):
     """Raised when no unique, valid chain-anchored registration exists."""
+
+
+_REGISTER_CONTRACT_ID = re.compile(r"^[A-Z0-9][A-Z0-9_-]{0,31}$")
+
+
+def build_register_op_return_script(
+    policy: dict[str, Any],
+    *,
+    protocol_version: int = 1,
+    sequence: int = 1,
+) -> str:
+    """Build the standard OP_RETURN script committing to a canonical policy.
+
+    The complete script (OP_RETURN opcode + push encoding + payload) must fit
+    ZeroChain's 80-byte relay-policy limit. Returns lowercase script hex.
+    """
+    if (
+        not isinstance(policy, dict)
+        or not isinstance(policy.get("contract_id"), str)
+        or not _REGISTER_CONTRACT_ID.fullmatch(policy["contract_id"])
+        or type(protocol_version) is not int
+        or not 1 <= protocol_version <= 999
+        or type(sequence) is not int
+        or not 1 <= sequence <= 10**20 - 1
+    ):
+        raise ContractRegistrationAnchorError("contract_registration_envelope_invalid")
+    try:
+        policy_hash = contract_signer_policy_hash(policy)
+    except ContractSignerPolicyError as exc:
+        raise ContractRegistrationAnchorError(str(exc)) from exc
+    if policy.get("policy_hash") != policy_hash:
+        raise ContractRegistrationAnchorError(
+            "contract_registration_policy_hash_invalid"
+        )
+
+    payload = (
+        f"ALTYN:CONTRACT:REGISTER:{policy['contract_id']}:"
+        f"{protocol_version}:{sequence}:"
+    ).encode("ascii") + bytes.fromhex(policy_hash)
+
+    if len(payload) <= 75:
+        push = bytes((len(payload),))
+    elif len(payload) <= 255:
+        push = b"\\x4c" + bytes((len(payload),))
+    else:
+        raise ContractRegistrationAnchorError(
+            "contract_registration_op_return_too_large"
+        )
+    script = b"\\x6a" + push + payload
+    if len(script) > 80:
+        raise ContractRegistrationAnchorError(
+            "contract_registration_op_return_too_large"
+        )
+    return script.hex()
 
 
 class ContractRegistrationAnchorVerifier:
