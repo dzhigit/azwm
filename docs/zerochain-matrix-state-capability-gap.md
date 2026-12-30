@@ -30,6 +30,7 @@ No replay journal exists outside the chain. Temporary memory is discarded after 
 - `azvm/chain_scan.py` parses block transactions, inputs, outputs, and OP_RETURN payloads.
 - `azvm/contract_transaction.py` extracts a transaction for one exact contract ID across operation types. It is a parser only, not proof of canonicality or authorization.
 - `azvm/contract_transaction_history.py` re-reads a caller-specified activation-to-tip range, filters the contract's own transactions, preserves canonical block/transaction order and retains each operation's sequence metadata. Sequence validation belongs to the operation-specific verifier; sequence numbers from different operations are not globally comparable. It stores no cursor or history.
+- `azvm/contract_event_payout_linker.py` pairs a confirmed `PAYOUT` with the earlier `EVENT` that shares its contract ID, protocol version, and event sequence. It rejects orphan payouts, duplicate sequence use, duplicate txids, and payout-before-event ordering. An `EVENT` without a `PAYOUT` is not treated as a completed payment. This proves linkage only; it does not yet interpret payout output roles or matrix participant progress.
 
 The history reader requires the caller to supply the real activation boundary, its canonical parent hash, and the first sequence. It does not discover or invent those values. It is currently a read-only primitive, not yet connected to Lua execution or payout construction.
 
@@ -51,10 +52,10 @@ Unchanged economics:
 
 `contracts/matrix_139.lua` currently accepts a caller-supplied `state` object. `azvm/matrix.py` currently persists that object and related records through `FileStateStore`. These are prototype/test mechanisms only, not the production truth model. They must not be used as fallback when ZeroChain reads fail.
 
-The complete transaction-chain reader now exists as a read-only primitive, but the current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
+The complete transaction-chain reader and EVENT/PAYOUT sequence linker now exist as read-only primitives. The current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
 - participant enrollment and referrer identity;
 - the distinction between a qualifying Mint and unrelated transfers;
-- ordered payout recipients and amounts, matched to actual outputs;
+- which PAYOUT outputs are referrer allocations versus matrix participant payouts, and how those outputs bind to ordered recipients and amounts;
 - how contract sequence and operation metadata are bound to the outputs and sender authority.
 
 Do not invent state roots, snapshots, an external state database, or extra wire fields as a shortcut. If a required fact is absent from the agreed transaction format, document that exact gap before proposing a protocol change. Do not connect this reader to the old stateful MatrixEngine as if that made it blockchain-first.
