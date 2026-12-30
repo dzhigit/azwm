@@ -52,6 +52,7 @@ def build_zerochain_host_runtime(
     rpc_username: str,
     rpc_password: str,
     azvm_url: str,
+    azvm_host_token: str,
     submit_prepared: Callable[[dict[str, Any]], Any],
     sequence_provider: SequenceProvider,
     contract_context_provider: ContractContextProvider | None = None,
@@ -89,6 +90,7 @@ def build_zerochain_host_runtime(
         adapter = ZeroChainAZVMAdapter(
             azvm_url,
             submit_prepared,
+            host_token=azvm_host_token,
             **adapter_kwargs,
         )
         if contract_context_provider is not None and (
