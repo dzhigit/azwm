@@ -40,9 +40,10 @@ the compact ASCII envelope; the complete script is checked against the
    satisfy the policy; a single unknown, unauthorized, shielded, or unsupported
    input rejects the transaction.
 6. The REGISTER verifier independently rebuilds the full bounded canonical
-   search range, validates block order/parent links/confirmations, rechecks
-   every scanned height against the active chain, and verifies the confirmed
-   tip is stable. It requires one earlier REGISTER for this contract, checks
+   search range, validates block order/parent links/confirmations, filters
+   marker parsing by the exact target contract ID (unrelated contract marker
+   spam cannot invalidate this contract's scan), rechecks every scanned height
+   against the active chain, and verifies the confirmed tip is stable. It requires one earlier REGISTER for this contract, checks
    the exact registered contract output, verifies all REGISTER inputs against
    the committed policy, then rechecks the full search range and confirmed tip
    again after spent-index authorization. This second range pass protects the
