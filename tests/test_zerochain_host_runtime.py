@@ -83,8 +83,8 @@ def test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback():
         sources.append(source)
         return source
 
-    def post_json(url, payload, timeout):
-        azvm_calls.append((url, payload, timeout))
+    def post_json(url, payload, timeout, headers):
+        azvm_calls.append((url, payload, timeout, dict(headers)))
         return {"deliveries": [{"transaction_request": prepared}]}
 
     runtime = build_zerochain_host_runtime(
@@ -140,6 +140,7 @@ def test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback():
             }],
         },
         10.0,
+        {"Authorization": "Bearer test-host-secret"},
     )]
     assert submissions == [prepared]
 
