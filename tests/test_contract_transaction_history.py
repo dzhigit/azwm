@@ -128,6 +128,37 @@ def test_rejects_duplicate_txid_in_contract_history():
         )
 
 
+def test_rejects_incomplete_block_range_even_if_reader_returns_partial_data():
+    class PartialReader:
+        def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
+            return (make_block(start, make_tx("a", 1)),)
+
+    with pytest.raises(
+        ContractTransactionHistoryError,
+        match="contract_transaction_history_incomplete",
+    ):
+        ContractTransactionHistoryReader(PartialReader()).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=11,
+            expected_previous_hash=PARENT,
+        )
+
+
+def test_rejects_invalid_contract_id_before_reading_chain():
+    class NoReadReader:
+        def get_blocks(self, *args, **kwargs):
+            raise AssertionError("reader_must_not_be_called")
+
+    with pytest.raises(ValueError, match="contract_transaction_contract_id_invalid"):
+        ContractTransactionHistoryReader(NoReadReader()).load(
+            contract_id="bad id",
+            start_height=10,
+            end_height=10,
+            expected_previous_hash=PARENT,
+        )
+
+
 def test_fails_closed_when_zerochain_cannot_supply_history():
     reader = Reader([], error=RuntimeError("zerochain_unavailable"))
     with pytest.raises(
