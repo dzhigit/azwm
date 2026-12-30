@@ -27,6 +27,7 @@ class IncomingContractTransaction:
     recipient: str
     amount_units: int
     transaction: ScannedTransaction
+    sequence: int | None = None
 
     @property
     def event_id(self) -> str:
@@ -59,10 +60,12 @@ class ContractTransactionIngress:
         self.network = network
 
     def route(
-        self, transaction: ScannedTransaction
+        self, transaction: ScannedTransaction, *, sequence: int | None = None
     ) -> tuple[IncomingContractTransaction, ...]:
         if not isinstance(transaction, ScannedTransaction):
             raise ContractIngressError("contract_ingress_transaction_required")
+        if sequence is not None and (type(sequence) is not int or sequence < 1):
+            raise ContractIngressError("contract_ingress_sequence_invalid")
 
         deliveries: list[IncomingContractTransaction] = []
         for output in transaction.outputs:
@@ -87,6 +90,7 @@ class ContractTransactionIngress:
                     recipient=output.address,
                     amount_units=output.amount_units,
                     transaction=transaction,
+                    sequence=sequence,
                 )
             )
 
