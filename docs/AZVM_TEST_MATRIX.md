@@ -40,11 +40,12 @@ sequence and must not be passed through as AZVM `sequence`.
 - A concrete ZeroChain submit callback performing funding, signing, submission,
   broadcast, and confirmation of outgoing prepared requests.
 - Durable reconnect recovery and end-to-end retry/idempotency behavior.
-- A concrete, complete canonical-history provider connected to the target
-  ZeroChain history source. The host-to-AZVM injection boundary and Lua input
-  field are implemented and tested, but production history retrieval is not
-  wired. The trusted host must supply all relevant confirmed transactions;
-  AZVM must not create a local ledger, event journal, or competing state store.
+- Live verification that the configured Insight address-history index is
+  complete for the contract addresses and required historical range. The
+  provider is implemented and tests canonical RPC verification, pagination,
+  unconfirmed filtering, and no future-transaction leakage; deployed index
+  completeness still needs a live check. AZVM must not create a local ledger,
+  event journal, or competing state store.
 - Production deployment and persistent multi-process operation.
 
 The host pipeline tests use mocked RPC/ZMQ responses and synthetic
