@@ -30,7 +30,7 @@ marker must never be accepted.
 
 ## Verification requirements
 
-A future concrete registration verifier must:
+The concrete registration verifier must:
 
 1. Rebuild the canonical confirmed chain range from the contract activation
    boundary, anchored to the known parent block hash.
@@ -41,8 +41,11 @@ A future concrete registration verifier must:
 4. Bind the transaction's full input set to `getblockdeltas` and the scanned
    block transaction, then require every transparent P2PKH input address to
    belong to the committed signer allowlist.
-5. Re-read the registration block and confirmed tip immediately before
-   allowing an EVENT execution.
+5. Re-read the exact REGISTER block by hash after spent-index authorization,
+   compare the full transaction at its original index, and fail closed if the
+   block or transaction changed.
+6. After the second REGISTER validation, re-verify the EVENT block itself;
+   a same-height reorg does not change the confirmed tip height.
 
 The marker is only a commitment/discovery aid. It does not independently
 prove ownership, signature validity, canonicality, or activation. The chain's
