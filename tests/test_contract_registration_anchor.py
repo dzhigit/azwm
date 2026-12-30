@@ -283,3 +283,18 @@ def test_rejects_duplicate_register_markers_for_contract(tmp_path):
         match="contract_registration_not_unique",
     ):
         verifier(_event_candidate(), policy)
+
+
+
+def test_rejects_tampered_local_signer_list_even_when_hash_field_is_copied(tmp_path):
+    verifier, policy = setup(tmp_path)
+    altered = {
+        **policy,
+        "authorized_signer_addresses": ["attacker"],
+    }
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_policy_hash_invalid",
+    ):
+        verifier(_event_candidate(), altered)
