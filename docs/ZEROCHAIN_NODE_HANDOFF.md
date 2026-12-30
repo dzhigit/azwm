@@ -47,6 +47,14 @@ The Zero source also documents the outgoing raw-transaction RPC flow:
 - `signrawtransaction` signs it;
 - `sendrawtransaction` submits it to the local node and network.
 
+The inspected `getrawtransaction(txid, verbose)` implementation accepts only
+the TXID and verbosity arguments; it does not accept a block-hash argument.
+Its help text states that historical lookup requires `-txindex` unless the
+transaction is in the mempool or has an unspent output. The canonical history
+provider therefore does not depend on `getrawtransaction` for spent inputs:
+it proves contract spends by matching input outpoints against canonical
+predecessor outputs already present in the complete Insight address history.
+
 These are source-level findings, not proof that a particular deployed node has
 the same revision, configuration, wallet availability, or RPC permissions.
 
