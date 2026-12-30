@@ -72,6 +72,24 @@ class ContractTransactionHistoryReader:
             or any(c not in "0123456789abcdefABCDEF" for c in expected_previous_hash)
         ):
             raise ValueError("contract_transaction_parent_hash_invalid")
+        tip_reader = getattr(self.reader, "get_confirmed_tip_height", None)
+        if not callable(tip_reader):
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_confirmed_tip_unavailable"
+            )
+        try:
+            tip_before = tip_reader(min_confirmations=self.min_confirmations)
+        except (ValueError, RuntimeError) as exc:
+            raise ContractTransactionHistoryError(str(exc)) from exc
+        if type(tip_before) is not int or tip_before < 0:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_confirmed_tip_invalid"
+            )
+        if end_height != tip_before:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_tip_mismatch"
+            )
+
         try:
             blocks = self.reader.get_blocks(
                 start_height,
@@ -124,5 +142,14 @@ class ContractTransactionHistoryReader:
                 ))
             expected_height += 1
             expected_parent = block.block_hash
+
+        try:
+            tip_after = tip_reader(min_confirmations=self.min_confirmations)
+        except (ValueError, RuntimeError) as exc:
+            raise ContractTransactionHistoryError(str(exc)) from exc
+        if tip_after != tip_before:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_confirmed_tip_changed"
+            )
 
         return tuple(located)
