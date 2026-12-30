@@ -106,6 +106,20 @@ def test_does_not_pair_different_operation_sequences_or_versions():
         link_contract_events_to_payouts(history)
 
 
+
+def test_register_sequence_does_not_consume_matrix_event_sequence():
+    registration = located("a", "REGISTER", 1)
+    event = located("b", "EVENT", 1, height=11)
+    payout = located("c", "PAYOUT", 1, height=12)
+
+    pairs = link_contract_events_to_payouts([registration, event, payout])
+
+    assert len(pairs) == 1
+    assert pairs[0].sequence == 1
+    assert pairs[0].event == event
+    assert pairs[0].payout == payout
+
+
 def test_event_without_payout_is_not_a_completed_payment():
     event = located("a", "EVENT", 7)
 
