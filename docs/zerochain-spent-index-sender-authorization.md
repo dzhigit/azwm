@@ -25,38 +25,41 @@ This is a node-index view, not a separate consensus proof.
   transparent input records, checks contiguous input indexes and unique
   outpoints, and verifies the returned block hash against
   `getblockhash(height)`.
-- `azvm/contract_event_authorization.py` binds the spent-index input records
-  to the exact scanned transaction by txid, input count, vin index and
-  previous outpoint. It requires every input address to be in an explicit
-  signer allowlist and to be classified as supported `p2pkh` by a
-  chain/network-specific address-type resolver.
-- Tests cover exact binding, unknown/mixed signers, unsupported script types,
-  incomplete inputs, duplicate indexes/outpoints, noncanonical blocks and
-  malformed RPC data.
+- `azvm/contract_event_authorization.py` binds the spent-index snapshot to
+  the candidate's exact block hash/height and transaction ID/index, then
+  binds every input to the scanned transaction's exact vin index and previous
+  outpoint. It requires every input address to be in an explicit signer
+  allowlist.
+- `azvm/zerochain_address_type.py` validates Base58Check and classifies
+  transparent address types using the exact prefixes inspected in
+  `src/chainparams.cpp`: mainnet P2PKH `1c b8`, P2SH `1c bd`; testnet and
+  regtest P2PKH `1d 25`, P2SH `1c ba`. The resolver rejects invalid
+  checksums, wrong-network prefixes, shielded formats and unknown addresses.
+- Tests cover exact block/transaction/input binding, unknown/mixed signers,
+  unsupported script types, incomplete inputs, duplicate indexes/outpoints,
+  noncanonical blocks, invalid checksums and network mismatches.
 
 ## Security boundary and remaining work
 
-1. The address-type resolver is not supplied by this prototype. It must be
-   implemented from the exact ZeroChain chain parameters/address codec and
-   tested for each supported network. It must distinguish P2PKH from P2SH;
-   prefix guessing is not acceptable.
-2. The signer allowlist is passed explicitly to the authorizer. The durable
+1. The signer allowlist is passed explicitly to the authorizer. The durable
    contract registration schema does not yet contain a versioned,
    first-class signer policy. Existing opaque `signer_ref` remains opaque and
    must not be interpreted as an address.
-3. The authorizer is not yet invoked by `ContractEventExecutionGate`. The
+2. The authorizer is not yet invoked by `ContractEventExecutionGate`. The
    current execution gate therefore remains chain/sequence verified but not
    sender-authorized. No real side effect may be enabled through it.
-4. `getblockdeltas` can fail for pruned/missing spent-index data. Missing
+3. `getblockdeltas` can fail for pruned/missing spent-index data. Missing
    input addresses, shielded/unsupported inputs, mixed inputs and RPC errors
    must remain fail-closed.
-5. The deployed node's exact version and runtime flags have not been verified
-   against a live/test node. Unit fixtures validate the inspected upstream
-   schema only.
-6. Before wiring this into execution, add a canonical block/transaction
-   binding check for the delta snapshot, a versioned immutable signer policy
-   in contract registration, and revalidate both immediately before any
-   synchronous effect. Keep the effect idempotent by event ID.
+4. The address resolver's prefixes are confirmed from upstream source, but
+   its behavior has only unit fixtures so far. The deployed node's exact
+   version, network, experimental mode and `-insightexplorer`/spent-index
+   availability have not been verified against a live/test node.
+5. Before wiring this into execution, add a versioned immutable signer policy
+   in contract registration, inject the network-specific resolver, invoke
+   sender authorization inside the execution gate, and revalidate both chain
+   identity and signer policy immediately before any synchronous effect.
+   Keep the effect idempotent by event ID.
 
 This prototype does not change contract economics, matrix state, or payout
 behavior. It does not sign or broadcast transactions.
