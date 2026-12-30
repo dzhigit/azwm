@@ -212,6 +212,45 @@ def setup(tmp_path, *, signer=SIGNER, recipient=CONTRACT_ADDRESS, registration_t
     return verifier, policy
 
 
+
+
+def _replace_register_transactions(verifier, transactions, signer_addresses):
+    original = verifier.reader.blocks[0]
+    replacement = ScannedBlock(
+        block_hash=original.block_hash,
+        height=original.height,
+        confirmations=original.confirmations,
+        previous_block_hash=original.previous_block_hash,
+        transactions=tuple(transactions),
+    )
+    verifier.reader.blocks = (replacement, *verifier.reader.blocks[1:])
+    current = verifier.insight_deltas_reader.block_deltas
+    deltas = tuple(
+        InsightTransactionDelta(
+            txid=transaction.txid,
+            transaction_index=index,
+            inputs=(
+                InsightInputDelta(
+                    input_index=0,
+                    previous_txid=PREV_TXID,
+                    previous_output_index=0,
+                    address=signer,
+                    amount_units=200,
+                ),
+            ),
+        )
+        for index, (transaction, signer) in enumerate(
+            zip(transactions, signer_addresses, strict=True)
+        )
+    )
+    verifier.insight_deltas_reader.block_deltas = InsightBlockDeltas(
+        block_hash=current.block_hash,
+        height=current.height,
+        confirmations=current.confirmations,
+        previous_block_hash=current.previous_block_hash,
+        transactions=deltas,
+    )
+
 def test_verifies_canonical_register_policy_commitment_and_input_signer(tmp_path):
     verifier, policy = setup(tmp_path)
 
@@ -507,6 +546,33 @@ def test_ignores_unrelated_contract_marker_spam_in_registration_scan(tmp_path):
                 inputs=current.transactions[0].inputs,
             ),
         ),
+    )
+
+    assert verifier(_event_candidate(), policy) is True
+
+
+
+def test_wrong_policy_hash_register_spam_does_not_block_valid_registration(tmp_path):
+    verifier, policy = setup(tmp_path)
+    fake = _register_tx("f" * 64, txid="6" * 64)
+    valid = verifier.reader.blocks[0].transactions[0]
+    _replace_register_transactions(
+        verifier,
+        (fake, valid),
+        ("attacker", SIGNER),
+    )
+
+    assert verifier(_event_candidate(), policy) is True
+
+
+def test_unauthorized_register_spam_does_not_block_valid_registration(tmp_path):
+    verifier, policy = setup(tmp_path)
+    fake = _register_tx(policy["policy_hash"], txid="6" * 64)
+    valid = verifier.reader.blocks[0].transactions[0]
+    _replace_register_transactions(
+        verifier,
+        (fake, valid),
+        ("attacker", SIGNER),
     )
 
     assert verifier(_event_candidate(), policy) is True
