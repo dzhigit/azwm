@@ -87,6 +87,15 @@ class FakeReader:
     def get_confirmed_tip_height(self, *, min_confirmations):
         return self.tip
 
+    def get_block_by_hash(self, block_hash, *, min_confirmations):
+        matches = [block for block in self.blocks if block.block_hash == block_hash]
+        if len(matches) != 1:
+            raise RuntimeError("fake_block_not_found")
+        block = matches[0]
+        if block.confirmations < min_confirmations:
+            raise RuntimeError("fake_block_confirmations_insufficient")
+        return block
+
     def get_blocks(
         self, start_height, end_height, *, min_confirmations, expected_previous_hash
     ):
