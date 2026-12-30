@@ -52,7 +52,10 @@ def make_block(height, *transactions):
 
 
 class Reader:
-    def __init__(self, blocks, error=None, tip_heights=None, tip_height=None):
+    def __init__(
+        self, blocks, error=None, tip_heights=None, tip_height=None,
+        max_blocks=1000, canonical_overrides=None,
+    ):
         self.blocks = tuple(blocks)
         self.error = error
         self.calls = []
@@ -62,6 +65,8 @@ class Reader:
             else self.blocks[-1].height if self.blocks
             else 10
         )
+        self.max_blocks = max_blocks
+        self.canonical_overrides = dict(canonical_overrides or {})
 
     def get_confirmed_tip_height(self, *, min_confirmations):
         assert min_confirmations >= 1
@@ -73,10 +78,21 @@ class Reader:
         self.calls.append((start, end, min_confirmations, expected_previous_hash))
         if self.error:
             raise self.error
-        assert self.blocks[0].height == start
-        assert self.blocks[-1].height == end
-        assert self.blocks[0].previous_block_hash == expected_previous_hash
-        return self.blocks
+        selected = tuple(
+            block for block in self.blocks if start <= block.height <= end
+        )
+        assert selected[0].height == start
+        assert selected[-1].height == end
+        assert selected[0].previous_block_hash == expected_previous_hash
+        return selected
+
+    def get_canonical_block_hash(self, height):
+        if height in self.canonical_overrides:
+            return self.canonical_overrides[height]
+        for block in self.blocks:
+            if block.height == height:
+                return block.block_hash
+        raise RuntimeError("canonical_hash_missing")
 
 
 def test_rebuilds_all_contract_operations_in_chain_order_without_persisting():
@@ -174,6 +190,49 @@ def test_rejects_invalid_contract_id_before_reading_chain():
         )
 
 
+
+
+def test_replays_history_in_bounded_chunks_and_rechecks_all_heights():
+    blocks = [
+        make_block(10, make_tx("a", 1)),
+        make_block(11, make_tx("b", 2)),
+        make_block(12, make_tx("c", 3)),
+        make_block(13, make_tx("d", 4)),
+    ]
+    reader = Reader(blocks, max_blocks=2)
+
+    history = ContractTransactionHistoryReader(reader).load(
+        contract_id=CONTRACT,
+        start_height=10,
+        end_height=13,
+        expected_previous_hash=PARENT,
+    )
+
+    assert [item.transaction.txid[0] for item in history] == ["a", "b", "c", "d"]
+    assert [(call[0], call[1]) for call in reader.calls] == [(10, 11), (12, 13)]
+
+
+def test_rejects_reorg_in_an_earlier_chunk_before_returning_history():
+    blocks = [
+        make_block(10, make_tx("a", 1)),
+        make_block(11, make_tx("b", 2)),
+    ]
+    reader = Reader(
+        blocks,
+        max_blocks=1,
+        canonical_overrides={10: "ee" * 32},
+    )
+
+    with pytest.raises(
+        ContractTransactionHistoryError,
+        match="contract_transaction_history_block_not_canonical",
+    ):
+        ContractTransactionHistoryReader(reader).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=11,
+            expected_previous_hash=PARENT,
+        )
 
 def test_rejects_stale_history_end_height_before_scanning():
     reader = Reader([make_block(10, make_tx("a", 1))], tip_height=11)
