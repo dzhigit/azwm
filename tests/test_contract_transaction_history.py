@@ -158,6 +158,8 @@ def test_rejects_duplicate_txid_in_contract_history():
 
 def test_rejects_incomplete_block_range_even_if_reader_returns_partial_data():
     class PartialReader:
+        max_blocks = 1000
+
         def get_confirmed_tip_height(self, *, min_confirmations):
             return 11
 
