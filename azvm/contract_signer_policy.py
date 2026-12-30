@@ -77,6 +77,25 @@ def _digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def contract_signer_policy_hash(policy: dict[str, Any]) -> str:
+    """Recompute the canonical digest of a resolved signer policy document."""
+    if not isinstance(policy, dict):
+        raise ContractSignerPolicyError("contract_signer_policy_record_invalid")
+    contract_id = _identifier(
+        policy.get("contract_id"), "contract_signer_policy_contract_id_invalid"
+    )
+    chain = _identifier(policy.get("chain"), "contract_signer_policy_chain_invalid")
+    network = _identifier(
+        policy.get("network"), "contract_signer_policy_network_invalid"
+    )
+    if type(policy.get("policy_version")) is not int or policy.get("policy_version") != 1:
+        raise ContractSignerPolicyError("contract_signer_policy_version_invalid")
+    if policy.get("mode") != _POLICY_MODE:
+        raise ContractSignerPolicyError("contract_signer_policy_version_invalid")
+    signers = _signers(policy.get("authorized_signer_addresses", ()))
+    return _digest(_canonical_payload(contract_id, chain, network, signers))
+
+
 class ContractSignerPolicyRegistry:
     """Append-only registry with one immutable signer policy per contract ID.
 
