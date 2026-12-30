@@ -21,6 +21,10 @@ connectivity or production payment authorization.
 ## API
 
 - `POST /contracts/address` — admin-authenticated registration of a contract's ZeroChain address (`AZVM_ADMIN_TOKEN`).
+  This protects the local registry write; it does not independently prove
+  that the address was assigned by ZeroChain or that a REGISTER transaction
+  is canonical. Populate it only from the trusted, chain-verified registration
+  flow.
 - `POST /transactions/incoming` — host-authenticated delivery using `AZVM_HOST_TOKEN`; returns one prepared transaction request per registered contract output. The incoming OP_RETURN marker is not used to select a contract.
 - `GET /health` — service health.
 - `POST /execute` — disabled by default; available only for isolated
