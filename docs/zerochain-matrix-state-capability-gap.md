@@ -55,6 +55,7 @@ Unchanged economics:
 The complete transaction-chain reader and EVENT/PAYOUT sequence linker now exist as read-only primitives. The current code inspection narrows the gap:
 
 - The existing `EVENT` router recognizes one contract marker and one registered-contract output. It records that output's address and amount, but does not put the payer/participant or referrer into `ContractEventCandidate`.
+- The current wire-operation list does not define a separate `MINT` operation. In the prototype path, the 150-unit Mint is expected to arrive as a qualifying `EVENT` deposit; the exact on-chain rule distinguishing it from other `EVENT` calls is not yet complete.
 - `getblockdeltas` can expose transparent input prevout addresses. The existing authorizer uses them to check the contract's registered signer allowlist; that is not yet a rule assigning the Mint participant or referrer.
 - The OP_RETURN envelope explicitly says an `EVENT` and its resulting `PAYOUT` share contract ID, protocol version, and event sequence. The new linker enforces that relation and requires the PAYOUT to follow the EVENT.
 - The `PAYOUT` transaction exposes actual outputs, but the current protocol docs do not define which output is the 15-unit referrer allocation versus a matrix payout. Amount 15 is ambiguous because it is also the level-3 payout amount. Output order/role must not be guessed.
