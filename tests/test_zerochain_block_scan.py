@@ -157,7 +157,7 @@ def _op_return_script(payload: bytes) -> str:
 
 
 def test_parses_register_marker_with_binary_policy_hash_within_op_return_limit():
-    policy_hash = bytes(range(32))
+    policy_hash = bytes(range(0x20, 0x40))
     payload = (
         b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:"
         + policy_hash
