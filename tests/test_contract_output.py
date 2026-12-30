@@ -255,3 +255,46 @@ end
         "ALTYN:CONTRACT:PAYOUT:CONTRACT_B:1:24",
     ]
 
+def test_incoming_route_ignores_unregistered_address_and_op_return_marker(tmp_path, monkeypatch):
+    addresses = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+    addresses.register(
+        contract_id="REGISTERED_CONTRACT",
+        chain="ZeroChain",
+        network="testnet",
+        address="ZregisteredOnly",
+    )
+    monkeypatch.setattr(app_module, "contract_addresses", addresses)
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress",
+        app_module.ContractTransactionIngress(
+            addresses, chain="ZeroChain", network="testnet"
+        ),
+    )
+
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "f" * 64,
+            "sequence": 25,
+            "inputs": [],
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "amount_units": 150,
+                    "script_hex": "76a914" + "33" * 20 + "88ac",
+                    "address": "ZnotRegistered",
+                },
+                {
+                    "output_index": 1,
+                    "amount_units": 0,
+                    "script_hex": "6a1d414c54594e3a434f4e54524143543a5041594f55543a524547495354455245445f434f4e54524143543a313a3235",
+                    "address": None,
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"deliveries": []}
+
