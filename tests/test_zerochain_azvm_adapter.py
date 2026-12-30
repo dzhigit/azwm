@@ -26,8 +26,8 @@ def test_delivers_confirmed_transaction_and_submits_each_prepared_request():
     calls = []
     submitted = []
 
-    def post_json(url, payload, timeout):
-        calls.append((url, payload, timeout))
+    def post_json(url, payload, timeout, headers):
+        calls.append((url, payload, timeout, dict(headers)))
         return {
             "deliveries": [
                 {"contract_id": "MATRIX_139", "transaction_request": PREPARED},
@@ -67,6 +67,7 @@ def test_delivers_confirmed_transaction_and_submits_each_prepared_request():
             }],
         },
         10.0,
+        {"Authorization": "Bearer test-host-secret"},
     )]
     assert result == [PREPARED]
     assert submitted == [PREPARED]
