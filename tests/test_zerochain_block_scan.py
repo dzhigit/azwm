@@ -191,9 +191,9 @@ def test_parses_register_marker_with_binary_policy_hash_within_op_return_limit()
     [
         b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1",
         b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\x11" * 31,
-        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 33,
-        b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:1:" + b"\\x11" * 32,
-        b"ALTYN:CONTRACT:REGISTER:A:1:1:" + b"\\x11" * 32 + b":extra",
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\x11" * 33,
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:1:" + b"\x11" * 32,
+        b"ALTYN:CONTRACT:REGISTER:A:1:1:" + b"\x11" * 32 + b":extra",
     ],
 )
 def test_rejects_invalid_register_policy_commitment(payload):
