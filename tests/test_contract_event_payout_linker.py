@@ -17,6 +17,8 @@ CONTRACT = "MATRIX_139"
 
 def located(tx_char, operation, sequence, *, version=1, height=10, index=0):
     payload = f"ALTYN:CONTRACT:{operation}:{CONTRACT}:{version}:{sequence}".encode()
+    if operation == "REGISTER":
+        payload += b":" + bytes(32)
     marker = ScannedOutput(
         1, 0, "6a" + bytes([len(payload)]).hex() + payload.hex(), None
     )
