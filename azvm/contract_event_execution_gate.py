@@ -24,6 +24,18 @@ from .contract_event_verifier import (
     ContractEventVerificationError,
     VerifiedContractEvent,
 )
+from .contract_event_authorization import (
+    ContractEventSenderAuthorizer,
+    ContractEventSenderAuthorizationError,
+)
+from .contract_signer_policy import (
+    ContractSignerPolicyRegistry,
+    ContractSignerPolicyError,
+)
+from .insight_deltas_reader import (
+    ZeroChainInsightDeltasReader,
+    ZeroChainInsightDeltasError,
+)
 
 T = TypeVar("T")
 
@@ -39,9 +51,23 @@ class ContractEventExecutionGate:
         self,
         history: ContractEventHistoryProvider,
         sequence_guard: ContractEventSequenceGuard | None = None,
+        *,
+        sender_authorizer: ContractEventSenderAuthorizer | None = None,
+        signer_policy_registry: ContractSignerPolicyRegistry | None = None,
+        insight_deltas_reader: ZeroChainInsightDeltasReader | None = None,
     ):
         self.history = history
         self.sequence_guard = sequence_guard or ContractEventSequenceGuard()
+        configured = (
+            sender_authorizer is not None,
+            signer_policy_registry is not None,
+            insight_deltas_reader is not None,
+        )
+        if any(configured) and not all(configured):
+            raise ValueError("contract_event_sender_authorization_dependencies_incomplete")
+        self.sender_authorizer = sender_authorizer
+        self.signer_policy_registry = signer_policy_registry
+        self.insight_deltas_reader = insight_deltas_reader
 
     def run_if_authorized(
         self,
@@ -111,9 +137,72 @@ class ContractEventExecutionGate:
                 f"contract_event_sequence_{decision.disposition.value}"
             )
 
-        # Last read is deliberately adjacent to the synchronous effect call.
-        # A chain can still reorganize after this read; ZeroChain cannot make
-        # an external callback atomic with consensus.
+        # Sender authorization is mandatory before any effect. The policy is
+        # local immutable metadata today; callers must separately ensure its
+        # hash/version is anchored by the contract's verified registration.
+        if (
+            self.sender_authorizer is None
+            or self.signer_policy_registry is None
+            or self.insight_deltas_reader is None
+        ):
+            raise ContractEventExecutionGateError(
+                "contract_event_sender_authorization_unconfigured"
+            )
+        try:
+            policy = self.signer_policy_registry.resolve(
+                contract_id=candidate.contract_id,
+                chain=candidate.chain,
+                network=candidate.network,
+            )
+            if (
+                policy is None
+                or policy.get("schema_version") != 1
+                or policy.get("policy_version") != 1
+                or policy.get("mode") != "ALL_INPUTS_P2PKH_ALLOWLIST"
+            ):
+                raise ContractEventExecutionGateError(
+                    "contract_event_signer_policy_missing_or_unsupported"
+                )
+            block = self.history.reader.get_block_by_hash(
+                candidate.block_hash,
+                min_confirmations=self.history.min_confirmations,
+            )
+            if (
+                block.block_hash != candidate.block_hash
+                or block.height != candidate.block_height
+                or candidate.transaction_index >= len(block.transactions)
+            ):
+                raise ContractEventExecutionGateError(
+                    "contract_event_sender_scanned_block_mismatch"
+                )
+            transaction = block.transactions[candidate.transaction_index]
+            if transaction.txid != candidate.txid:
+                raise ContractEventExecutionGateError(
+                    "contract_event_sender_scanned_transaction_mismatch"
+                )
+            block_deltas = self.insight_deltas_reader.get_block_deltas(
+                candidate.block_hash
+            )
+            self.sender_authorizer.authorize_candidate(
+                candidate,
+                block_deltas,
+                transaction,
+                authorized_signer_addresses=policy["authorized_signer_addresses"],
+            )
+        except ContractEventExecutionGateError:
+            raise
+        except (
+            ContractSignerPolicyError,
+            ZeroChainInsightDeltasError,
+            ContractEventSenderAuthorizationError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            raise ContractEventExecutionGateError(str(exc)) from exc
+
+        # Final canonical read after sender authorization, immediately before
+        # the synchronous effect. A reorg can still occur after this read;
+        # downstream effects must be idempotent by event_id.
         try:
             final_verified = self.history.verifier.verify(candidate)
         except (ContractEventVerificationError, ValueError) as exc:
