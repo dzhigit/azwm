@@ -1,9 +1,10 @@
 """Pure 1-3-9 participant progress derivation.
 
-These helpers interpret the existing Lua level-local counters. They do not
-read or persist history, infer whether a payout is confirmed, or establish
-chain authority. A caller must supply progress already verified from the
-canonical matrix state projection.
+These helpers translate a lifetime count of confirmed participant payouts
+into the existing 1-3-9 level tuple. They do not read or persist history,
+infer whether a payout is confirmed, or establish chain authority. The caller
+must derive the count by replaying the participant's actual confirmed payout
+outputs from the contract's canonical ZeroChain transaction sequence.
 """
 from __future__ import annotations
 
