@@ -121,3 +121,23 @@ def test_hashblock_worker_forwards_host_supplied_canonical_contract_history():
     worker.process_notification(HashBlockNotification(BLOCK_HASH, 7))
 
     assert observed[0]["contract_context_by_id"] == history
+
+
+
+def test_hashblock_worker_omits_optional_history_when_no_provider_is_configured():
+    reader = SimpleNamespace(get_block_by_hash=lambda *_args, **_kwargs: _block())
+    observed = []
+
+    class Adapter:
+        def process_confirmed_transaction(self, **kwargs):
+            observed.append(kwargs)
+            return []
+
+    worker = ZeroChainBlockHandoffWorker(
+        reader,
+        Adapter(),
+        lambda *_: 123001,
+    )
+    worker.process_notification(HashBlockNotification(BLOCK_HASH, 7))
+
+    assert "contract_context_by_id" not in observed[0]
