@@ -44,6 +44,10 @@ The Zero source also documents the outgoing raw-transaction RPC flow:
 These are source-level findings, not proof that a particular deployed node has
 the same revision, configuration, wallet availability, or RPC permissions.
 
+## Implemented notification component
+
+`integrations/zerochain/zmq_events.py` now contains a `ZeroChainZMQHashBlockSource` subscriber and a strict three-frame `hashblock` decoder. It converts the 32-byte digest to the node's displayed hexadecimal form and decodes the 4-byte little-endian publisher counter for diagnostics only. Unit coverage is in `tests/test_zerochain_zmq_events.py`. This is a notification source primitive, not yet a full block watcher or delivery worker.
+
 ## Required host flow
 
 1. Receive a `hashblock` ZMQ notification.
