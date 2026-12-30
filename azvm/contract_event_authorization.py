@@ -13,7 +13,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .chain_scan import ScannedTransaction
-from .insight_deltas_reader import InsightTransactionDelta
+from .contract_event_router import ContractEventCandidate
+from .insight_deltas_reader import (
+    InsightBlockDeltas,
+    InsightTransactionDelta,
+)
 
 
 class ContractEventSenderAuthorizationError(ValueError):
@@ -42,6 +46,46 @@ class ContractEventSenderAuthorizer:
         if not callable(address_type_resolver):
             raise TypeError("contract_event_address_type_resolver_required")
         self._address_type_resolver = address_type_resolver
+
+    def authorize_candidate(
+        self,
+        candidate: ContractEventCandidate,
+        block_deltas: InsightBlockDeltas,
+        transaction: ScannedTransaction,
+        *,
+        authorized_signer_addresses: Iterable[str],
+    ) -> AuthorizedContractEventSender:
+        """Bind spent-index data to the candidate's exact canonical block/tx."""
+        if not isinstance(candidate, ContractEventCandidate):
+            raise ContractEventSenderAuthorizationError(
+                "contract_event_candidate_required"
+            )
+        if not isinstance(block_deltas, InsightBlockDeltas):
+            raise ContractEventSenderAuthorizationError(
+                "contract_event_block_deltas_required"
+            )
+        if (
+            block_deltas.block_hash != candidate.block_hash
+            or block_deltas.height != candidate.block_height
+        ):
+            raise ContractEventSenderAuthorizationError(
+                "contract_event_sender_block_identity_mismatch"
+            )
+
+        matches = [
+            item for item in block_deltas.transactions
+            if item.txid == candidate.txid
+            and item.transaction_index == candidate.transaction_index
+        ]
+        if len(matches) != 1:
+            raise ContractEventSenderAuthorizationError(
+                "contract_event_sender_transaction_binding_ambiguous"
+            )
+        return self.authorize(
+            transaction,
+            matches[0],
+            authorized_signer_addresses=authorized_signer_addresses,
+        )
 
     def authorize(
         self,
