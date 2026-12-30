@@ -1,0 +1,101 @@
+# ZeroChain node handoff — verified source interface
+
+Status: source-level interface identified; live node connection is not implemented.
+Checked: 2026-12-30.
+
+## Confirmed in the available Zero source
+
+The upstream source repository currently referenced by the Altyn knowledge base is
+`zerocurrencycoin/Zero`, branch `master`. The exact revision deployed by the
+ZeroChain network/node still needs to be matched before production use.
+
+The source exposes these ZeroMQ publish options:
+
+- `-zmqpubhashblock=<address>`
+- `-zmqpubhashtx=<address>`
+- `-zmqpubrawblock=<address>`
+- `-zmqpubrawtx=<address>`
+
+The publisher sends a three-part ZeroMQ message:
+
+1. topic/command (`hashblock`, `hashtx`, `rawblock`, or `rawtx`);
+2. binary payload (32-byte block/transaction hash for hash notifications);
+3. a 4-byte little-endian publisher sequence.
+
+The `hashblock` notification is emitted from the node's
+`UpdatedBlockTip` callback. `hashtx` is emitted from `SyncTransaction` and
+must not be treated as proof of block confirmation. The AZVM host path should
+therefore use `hashblock` as its wake-up signal, then retrieve and verify the
+block through the node RPC before delivering transactions to AZVM.
+
+The existing AltynZExplorer `ZeroRpcClient` already uses the node's JSON-RPC
+transport and calls:
+
+- `getblockcount`
+- `getblockhash(height)`
+- `getblock(hash, 2)`
+
+The Zero source also documents the outgoing raw-transaction RPC flow:
+
+- `createrawtransaction` creates an unsigned transaction;
+- `signrawtransaction` signs it;
+- `sendrawtransaction` submits it to the local node and network.
+
+These are source-level findings, not proof that a particular deployed node has
+the same revision, configuration, wallet availability, or RPC permissions.
+
+## Required host flow
+
+1. Receive a `hashblock` ZMQ notification.
+2. Decode the 32-byte block hash.
+3. Fetch the verbose block with `getblock(hash, 2)`.
+4. Require the returned hash to match, height to be valid, and confirmations to
+   be at least one.
+5. Recheck `getblockhash(height)` against the same hash before delivery, so a
+   reorg between notification and retrieval cannot be treated as canonical.
+6. Convert each transaction to the existing AZVM host-delivery shape and call
+   `ZeroChainAZVMAdapter.process_confirmed_transaction`.
+7. Pass every prepared AZVM request to the existing ZeroChain transaction
+   construction/signing/submission boundary. AZVM itself remains unaware of
+   node RPC, ZMQ, keys, signing, and broadcast.
+
+The host must have a recovery strategy for missed ZMQ notifications. ZMQ PUB
+notifications are wake-up signals, not a durable queue; on startup/reconnect,
+the host must reconcile its own delivery checkpoint against the canonical
+chain. That checkpoint belongs to the ZeroChain host adapter, not AZVM.
+
+## Sequence caveat — do not silently substitute
+
+The 4-byte ZMQ sequence is a publisher transport counter. The source increments
+it in memory after publishing a message; it is not a durable, per-contract
+operation sequence and can reset when the node process restarts. It must not be
+copied into AZVM's required contract `sequence` field.
+
+AZVM currently requires a positive sequence supplied by the ZeroChain host and
+passes it unchanged into Lua and the outgoing marker. The stable chain-derived
+sequence mapping (for example, based on canonical block height and transaction
+position) has not yet been specified or implemented. Do not invent a local
+counter or silently use the ZMQ transport counter.
+
+## Remaining live integration work
+
+- Confirm the exact Zero source commit/build used by the target node.
+- Confirm enabled ZMQ endpoint and RPC authentication/permissions on that node.
+- Implement the ZMQ subscriber and canonical-block retrieval/recheck in the
+  ZeroChain host adapter.
+- Agree and implement the deterministic chain-derived operation sequence.
+- Connect prepared AZVM outputs to the existing ZeroChain funding/signing/
+  submission path.
+- Add integration tests for reconnect recovery, duplicate block notifications,
+  reorgs, and idempotent delivery.
+
+## Source files inspected
+
+- `zerocurrencycoin/Zero/src/zmq/zmqpublishnotifier.cpp`
+- `zerocurrencycoin/Zero/src/zmq/zmqpublishnotifier.h`
+- `zerocurrencycoin/Zero/src/zmq/zmqnotificationinterface.cpp`
+- `zerocurrencycoin/Zero/src/init.cpp`
+- `zerocurrencycoin/Zero/src/rpc/rawtransaction.cpp`
+- `AltynGroup/AltynZExplorer/src/zero-rpc.ts`
+- `AltynGroup/AltynZExplorer/src/index.ts`
+
