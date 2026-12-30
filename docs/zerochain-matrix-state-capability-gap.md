@@ -1,6 +1,6 @@
 # ZeroChain contract transaction chain: implementation boundary
 
-Status: corrected to the agreed blockchain-only architecture.
+Status: stateless transaction-chain reader implemented; full matrix semantic interpreter remains in progress.
 
 ## Non-negotiable rule
 
@@ -10,42 +10,36 @@ AZVM does not maintain a second ledger, participant database, FIFO journal, payo
 
 A disposable explorer/index may help locate candidate transactions, but it is only an accelerator. It must never be required for correctness and must never override direct canonical-chain verification.
 
-## What the current ZeroChain source offers
-
-The inspected published Zero source provides general chain and transaction inspection:
-- `getblock <height> 2` returns verbose block transactions and outputs.
-- `getrawtransaction` can return transaction details; historical lookup may require `-txindex` or the containing block.
-- Insight-oriented `getblockdeltas` and address/spent indexes are gated by node configuration and experimental mode.
-- The published source sets `MAX_OP_RETURN_RELAY = 80`; deployed relay/mining policy still requires verification.
-
-These facilities help locate and inspect canonical transactions. They are not a native smart-contract engine. The contract's logical chain is defined by its own validated transactions and protocol, not by a separate database endpoint.
-
 ## Execution model
 
 For each contract execution:
 
-1. Read the relevant canonical ZeroChain transaction range from the contract's activation boundary through the current confirmed chain tip.
-2. Select transactions whose complete protocol metadata identifies this exact contract. A matching text marker alone is not enough.
-3. Validate canonical inclusion, contract ID, operation, version, sequence, exact relevant outputs, and sender authority where required.
-4. Interpret the contract's transactions in canonical order. Derive only temporary working variables needed to evaluate the next operation.
-5. Apply the contract's immutable rules to the candidate transaction.
-6. If accepted, construct the next transaction with the contract's own operation marker, sequence, flags/triggers, and transaction outputs.
-7. The confirmed transaction becomes the next fact in the contract's chain. On the next execution AZVM reads the chain again.
+1. Read the canonical ZeroChain block range from the contract activation boundary through the confirmed tip.
+2. Select transactions whose complete metadata identifies this exact contract. A matching text marker alone is not enough.
+3. Validate canonical inclusion, contract ID, operation, version, sequence, exact outputs, and sender authority where required.
+4. Interpret the contract's transactions in canonical order, using only temporary working variables.
+5. Apply the contract's rules to the candidate transaction.
+6. If accepted, construct the next transaction with the contract's operation marker, sequence, flags/triggers, and actual outputs.
+7. Once confirmed, the transaction becomes a new fact in the contract chain. The next execution reads it from ZeroChain again.
 
-This is replay of the contract's own blockchain history, not replay of an AZVM journal. Working memory is temporary and discarded after the decision.
+No replay journal exists outside the chain. Temporary memory is discarded after execution.
+
+## Implemented read-only primitives
+
+- `azvm/chain_reader.py` reads verbose canonical ZeroChain blocks and rechecks block hashes and parent links.
+- `azvm/chain_scan.py` parses block transactions, inputs, outputs, and OP_RETURN payloads.
+- `azvm/contract_transaction.py` extracts a transaction for one exact contract ID across operation types. It is a parser only, not proof of canonicality or authorization.
+- `azvm/contract_transaction_history.py` re-reads a caller-specified activation-to-tip range, filters the contract's own transactions, preserves canonical block/transaction order, and checks a contiguous sequence. It stores no cursor or history.
+
+The history reader requires the caller to supply the real activation boundary, its canonical parent hash, and the first sequence. It does not discover or invent those values. It is currently a read-only primitive, not yet connected to Lua execution or payout construction.
 
 ## Matrix 1-3-9
 
-The contract history must contain enough transaction facts to derive:
-- enrollment and FIFO admission order;
-- the referrer allocation for each Mint;
-- each actual payout recipient and amount;
-- each participant's confirmed payout count and level progression;
-- permanent retirement after the 40th confirmed payout.
+The confirmed transaction chain must encode enough facts to derive enrollment/FIFO order, referrer allocation, actual payout recipients and amounts, each participant's confirmed payout count, and retirement after payout 40.
 
-A participant's progress is counted from confirmed payout outputs, never from a proposed allocation or local payout intent. The 40th confirmed payout is the retirement fact. FIFO is derived by replaying confirmed enrollment and payout facts in canonical order.
+A proposed allocation, local payout intent, Lua result, OP_RETURN marker alone, explorer row, or unconfirmed transaction is not a completed payout. Only the confirmed transaction's actual relevant output counts.
 
-Existing economics remain unchanged:
+Unchanged economics:
 - Mint: 150 units;
 - referrer: 15 units;
 - matrix budget: up to 135 units;
@@ -53,29 +47,33 @@ Existing economics remain unchanged:
 - levels: 1 × 5, 3 × 10, 9 × 15, 27 × 35;
 - permanent exit after 40 confirmed payouts.
 
-## Current implementation gap
+## Remaining protocol gap
 
-`azvm/chain_reader.py` can read canonical verbose blocks, and the contract marker parser can recognize the agreed marker family. The existing EVENT router/verifier/history/gate validate a specific EVENT path. They do not yet interpret the complete sequence of all contract operations needed to reconstruct a matrix from its own transactions.
+`contracts/matrix_139.lua` currently accepts a caller-supplied `state` object. `azvm/matrix.py` currently persists that object and related records through `FileStateStore`. These are prototype/test mechanisms only, not the production truth model. They must not be used as fallback when ZeroChain reads fail.
 
-`contracts/matrix_139.lua` currently accepts a caller-supplied `state` object. `azvm/matrix.py` currently persists that object and related records through `FileStateStore`. This is prototype/test machinery only; it is not the production truth model and must not be used as a fallback when chain reads fail.
+The complete transaction-chain reader now exists as a read-only primitive, but the current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
+- participant enrollment and referrer identity;
+- the distinction between a qualifying Mint and unrelated transfers;
+- ordered payout recipients and amounts, matched to actual outputs;
+- how contract sequence and operation metadata are bound to the outputs and sender authority.
 
-Before implementing a full interpreter, inspect the existing transaction protocol and define exactly which confirmed transaction facts encode enrollment, referrer, and payout outputs. Do not invent a new state root, commitment, snapshot, index database, or extra metadata fields as a shortcut. If the current transaction format lacks a fact required by the rules, identify that specific gap before proposing a protocol change.
+Do not invent state roots, snapshots, an external state database, or extra wire fields as a shortcut. If a required fact is absent from the agreed transaction format, document that exact gap before proposing a protocol change. Do not connect this reader to the old stateful MatrixEngine as if that made it blockchain-first.
 
 ## Reorganization and failure behavior
 
-- Only canonical transactions meeting the agreed confirmation threshold are interpreted.
-- Re-check the canonical block hash while reading; reject inconsistent parent links, duplicate sequences, conflicting transaction identities, missing required outputs, and unauthorized senders.
-- If the chain changes during replay, discard the temporary interpretation and retry from canonical ZeroChain data.
-- If a complete, canonical transaction sequence cannot be established, do not execute the next operation.
-- After restart, read and interpret the chain again. There is no local history to restore.
+- Only canonical transactions meeting the confirmation threshold are interpreted.
+- Verify parent links, block hashes, transaction identities, exact outputs, sequence, and sender authority.
+- If the chain changes during replay, discard temporary interpretation and retry from canonical ZeroChain data.
+- If a complete canonical sequence cannot be established, do not execute the next operation.
+- After restart, read the chain again. There is no local history to restore.
 
-## Explicitly rejected approaches
+## Explicitly rejected
 
-- Local or remote authoritative ledger/database for contract state.
-- Persistent FIFO projection or retired-address table.
-- Matrix state snapshot or state commitment as an independent truth source.
-- Permanent local event cursor or sequence journal.
-- Making AZVM correctness depend on an explorer/index service.
+- Any authoritative local or remote ledger/database for contract state.
+- Persistent FIFO projections or retired-address tables.
+- State snapshots/commitments as independent truth.
+- Permanent local event cursors or sequence journals.
+- Making correctness depend on an explorer/index service.
 - Falling back to `FileStateStore` when ZeroChain is unavailable.
 
 No economics changes, production deployment, signing, or broadcasting of real payouts are authorized by this document.
