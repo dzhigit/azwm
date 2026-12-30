@@ -1,0 +1,129 @@
+import pytest
+
+from azvm.chain_scan import (
+    ScannedBlock,
+    ScannedInput,
+    ScannedOutput,
+    ScannedTransaction,
+)
+from azvm.contract_transaction_history import (
+    ContractTransactionHistoryError,
+    ContractTransactionHistoryReader,
+)
+
+
+CONTRACT = "MATRIX_139"
+PARENT = "00" * 32
+
+
+def make_tx(tx_char: str, sequence: int | None, operation: str = "EVENT"):
+    outputs = [ScannedOutput(
+        0, 150, "76a914" + "11" * 20 + "88ac", "t1participant"
+    )]
+    if sequence is not None:
+        payload = (
+            f"ALTYN:CONTRACT:{operation}:{CONTRACT}:1:{sequence}".encode()
+        )
+        outputs.append(ScannedOutput(
+            1, 0, "6a" + bytes([len(payload)]).hex() + payload.hex(), None
+        ))
+    return ScannedTransaction(
+        tx_char * 64,
+        (ScannedInput("ff" * 32, 0, False),),
+        tuple(outputs),
+    )
+
+
+def make_block(height, *transactions):
+    return ScannedBlock(
+        block_hash=f"{height + 1:064x}",
+        height=height,
+        confirmations=5,
+        previous_block_hash=PARENT if height == 10 else f"{height:064x}",
+        transactions=tuple(transactions),
+    )
+
+
+class Reader:
+    def __init__(self, blocks, error=None):
+        self.blocks = tuple(blocks)
+        self.error = error
+        self.calls = []
+
+    def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
+        self.calls.append((start, end, min_confirmations, expected_previous_hash))
+        if self.error:
+            raise self.error
+        assert self.blocks[0].height == start
+        assert self.blocks[-1].height == end
+        assert self.blocks[0].previous_block_hash == expected_previous_hash
+        return self.blocks
+
+
+def test_rebuilds_all_contract_operations_in_chain_order_without_persisting():
+    reader = Reader([
+        make_block(10, make_tx("a", 1, "REGISTER"), make_tx("b", None)),
+        make_block(11, make_tx("c", 2, "MINT"), make_tx("d", 3, "PAYOUT")),
+    ])
+    history = ContractTransactionHistoryReader(
+        reader, min_confirmations=3
+    ).load(
+        contract_id=CONTRACT,
+        start_height=10,
+        end_height=11,
+        expected_previous_hash=PARENT,
+    )
+
+    assert [
+        (item.transaction.operation, item.transaction.sequence)
+        for item in history
+    ] == [("REGISTER", 1), ("MINT", 2), ("PAYOUT", 3)]
+    assert [
+        (item.block_height, item.transaction_index) for item in history
+    ] == [(10, 0), (11, 0), (11, 1)]
+    assert reader.calls == [(10, 11, 3, PARENT)]
+
+
+@pytest.mark.parametrize(
+    "transactions",
+    [
+        (make_tx("a", 2),),
+        (make_tx("a", 1), make_tx("b", 1)),
+        (make_tx("a", 1), make_tx("a", 2)),
+        (make_tx("a", 1), make_tx("b", 3)),
+    ],
+)
+def test_rejects_gap_duplicate_sequence_or_duplicate_txid(transactions):
+    reader = Reader([make_block(10, *transactions)])
+    with pytest.raises(ContractTransactionHistoryError):
+        ContractTransactionHistoryReader(reader).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash=PARENT,
+        )
+
+
+def test_fails_closed_when_zerochain_cannot_supply_history():
+    reader = Reader([], error=RuntimeError("zerochain_unavailable"))
+    with pytest.raises(
+        ContractTransactionHistoryError, match="zerochain_unavailable"
+    ):
+        ContractTransactionHistoryReader(reader).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash=PARENT,
+        )
+
+
+def test_validates_activation_boundary_and_first_sequence():
+    reader = Reader([make_block(10, make_tx("a", 1))])
+    history = ContractTransactionHistoryReader(reader).load(
+        contract_id=CONTRACT,
+        start_height=10,
+        end_height=10,
+        expected_previous_hash=PARENT,
+        first_sequence=1,
+    )
+    assert len(history) == 1
