@@ -396,4 +396,24 @@ class ContractRegistrationAnchorVerifier:
         ) as exc:
             raise ContractRegistrationAnchorError(str(exc)) from exc
 
+            # Revalidate the complete uniqueness search range after signer authorization.
+            for height, expected_hash in scanned_block_hashes:
+                canonical_hash = self.reader.get_canonical_block_hash(height)
+                if (
+                    not isinstance(canonical_hash, str)
+                    or len(canonical_hash) != 64
+                    or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+                    or canonical_hash.lower() != expected_hash
+                ):
+                    raise ContractRegistrationAnchorError(
+                        "contract_registration_history_changed_before_authorization_complete"
+                    )
+            final_tip = self.reader.get_confirmed_tip_height(
+                min_confirmations=self.min_confirmations
+            )
+            if type(final_tip) is not int or final_tip != confirmed_tip:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_tip_changed_before_authorization_complete"
+                )
+
         return True
