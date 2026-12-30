@@ -171,9 +171,6 @@ def test_history_provider_includes_contract_spends_only_after_prevout_address_pr
             "to": len(indexed_items),
             "items": indexed_items,
         }),
-        prevout_address_resolver=lambda txid, output_index: (
-            "Zcontract" if (txid, output_index) == (incoming.txid, 0) else None
-        ),
     )
 
     history = provider(current_block, current)["MATRIX_139"]["confirmed_transactions"]
@@ -203,7 +200,6 @@ def test_history_provider_fails_closed_for_indexed_transaction_unrelated_to_addr
                 {"txid": current.txid, "blockhash": block.block_hash, "blockheight": 123},
             ],
         }),
-        prevout_address_resolver=lambda *_args: None,
     )
 
     with pytest.raises(
