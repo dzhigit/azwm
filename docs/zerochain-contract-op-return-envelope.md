@@ -57,9 +57,10 @@ The envelope is intentionally compact and fits within the ordinary 80-byte
 ZeroChain datacarrier policy for the example above. It is not a serialization
 of the full FIFO queue or the complete logical matrix event.
 
-Actual transfers remain represented by transaction outputs. Other state facts
-must be deterministically derived from confirmed chain events or a separately
-specified, independently rebuildable chain state view. A hash or short marker
+Actual transfers remain represented by transaction outputs. Every other
+state fact must be deterministically derived by replaying the contract's
+confirmed canonical ZeroChain transactions. There is no separately stored
+authoritative projection, checkpoint, or state database. A hash or short marker
 alone cannot recover data whose preimage is unavailable. Do not claim that
 this compact OP_RETURN envelope by itself stores the entire matrix history.
 
