@@ -86,11 +86,14 @@ class ZeroChainBlockHandoffWorker:
             contract_context_by_id = (
                 self.contract_context_provider(block, transaction)
                 if self.contract_context_provider is not None
-                else {}
+                else None
             )
-            if not isinstance(contract_context_by_id, dict) or any(
-                not isinstance(contract_id, str) or not isinstance(context, dict)
-                for contract_id, context in contract_context_by_id.items()
+            if contract_context_by_id is not None and (
+                not isinstance(contract_context_by_id, dict)
+                or any(
+                    not isinstance(contract_id, str) or not isinstance(context, dict)
+                    for contract_id, context in contract_context_by_id.items()
+                )
             ):
                 raise ValueError("zerochain_contract_context_provider_invalid")
             submitted.extend(
