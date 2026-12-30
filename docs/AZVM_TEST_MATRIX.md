@@ -22,6 +22,10 @@ implemented yet.
 
 | Host handoff forwards the canonical transaction to AZVM and only passes prepared requests to the ZeroChain callback. | `tests/test_zerochain_azvm_adapter.py::test_delivers_confirmed_transaction_and_submits_each_prepared_request`; malformed response and envelope tests in the same file | Adapter unit |
 
+## ZeroChain node interface research
+
+The source-level ZMQ/RPC findings and remaining live-integration requirements are recorded in [`ZEROCHAIN_NODE_HANDOFF.md`](ZEROCHAIN_NODE_HANDOFF.md). In particular, the node's 4-byte ZMQ publisher counter is not a durable contract operation sequence and must not be passed through as AZVM `sequence`.
+
 ## Explicitly not covered yet
 
 - A live ZeroChain node event source calling the host handoff adapter with confirmed canonical transactions.
