@@ -1,13 +1,5 @@
 import pytest
 
-HOST_HEADERS = {"Authorization": "Bearer test-host-secret"}
-
-
-@pytest.fixture(autouse=True)
-def configure_host_auth(monkeypatch):
-    monkeypatch.setenv("AZVM_HOST_TOKEN", "test-host-secret")
-
-
 import azvm.app as app_module
 from fastapi.testclient import TestClient
 
@@ -15,6 +7,14 @@ from azvm.chain_scan import ScannedOutput
 from azvm.contract_lifecycle import ContractLifecycleRegistry
 from azvm.contract_source_store import ContractSourceStore
 from azvm.registry import ContractAddressRegistry
+
+
+HOST_HEADERS = {"Authorization": "Bearer test-host-secret"}
+
+
+@pytest.fixture(autouse=True)
+def configure_host_auth(monkeypatch):
+    monkeypatch.setenv("AZVM_HOST_TOKEN", "test-host-secret")
 
 
 def test_incoming_route_executes_active_lua_and_returns_labeled_transaction(tmp_path, monkeypatch):
