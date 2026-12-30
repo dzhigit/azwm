@@ -101,6 +101,52 @@ container image configures source files, lifecycle journal, and matrix state
 under `/data`; durable operation still requires a persistent volume mounted
 there. All current file stores remain single-process/single-writer.
 
+## ZeroChain address-first contract execution
+
+The current runtime route is `POST /transactions/incoming`. It accepts a
+transaction that has already been delivered by the trusted ZeroChain host
+adapter. AZVM does not fetch blocks, scan transaction history, decide
+confirmations, or use incoming OP_RETURN data to choose a contract.
+
+The route:
+1. Checks each delivered output address against the registered
+   `(chain, network, address) -> contract_id` mapping.
+2. For each matching output, loads the exact ACTIVE contract source and runs
+   its Lua `execute(input)` entrypoint with the transaction and matched output.
+3. Uses the sequence supplied by ZeroChain unchanged in Lua input and in the
+   outgoing marker.
+4. Returns an unsigned `transaction_request` containing Lua-produced outputs
+   and `ALTYN:CONTRACT:<OP>:<CONTRACT_ID>:<VERSION>:<SEQUENCE>` as OP_RETURN.
+
+Example incoming request:
+
+```json
+{
+  "txid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "sequence": 23,
+  "inputs": [],
+  "outputs": [
+    {
+      "output_index": 0,
+      "amount_units": 150,
+      "script_hex": "76a914111111111111111111111111111111111111111188ac",
+      "address": "ZcontractAddress"
+    }
+  ]
+}
+```
+
+A successful delivery returns `deliveries[]`; each item contains the Lua
+`result` and its `transaction_request`. The request is marked
+`prepared_for_zerochain`. AZVM does not create or control addresses, sign,
+submit, or broadcast it. ZeroChain remains responsible for validating incoming
+transactions and for signing/submitting/broadcasting outgoing transactions.
+
+The HTTP route and current tests exercise the AZVM side with synthetic
+transactions. A live ZeroChain watcher/host adapter and real-node round trip
+are not yet implemented; do not describe this route as live blockchain
+integration.
+
 ## Initial Matrix Engine
 
 The internal `azvm.matrix` module introduces the first event-processing slice:
