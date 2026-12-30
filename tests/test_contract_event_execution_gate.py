@@ -318,25 +318,15 @@ def test_sender_authorization_is_mandatory_before_effect():
 
 
 def test_chain_anchor_is_required_for_signer_policy():
-    item = candidate(1, "a")
-    history = FakeHistory([verified(item)])
-    calls = []
+    history = FakeHistory([verified(candidate(1, "a"))])
 
     with pytest.raises(
-        ContractEventExecutionGateError,
-        match="contract_event_sender_authorization_unconfigured",
+        ValueError,
+        match="contract_event_sender_authorization_dependencies_incomplete",
     ):
         ContractEventExecutionGate(
             history,
             sender_authorizer=FakeSenderAuthorizer(),
             signer_policy_registry=FakePolicyRegistry(),
             insight_deltas_reader=FakeDeltasReader(),
-        ).run_if_authorized(
-            item,
-            start_height=10,
-            end_height=10,
-            expected_previous_hash="0" * 64,
-            effect=lambda event: calls.append(event),
         )
-
-    assert calls == []
