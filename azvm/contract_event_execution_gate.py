@@ -66,6 +66,8 @@ class ContractEventExecutionGate:
             raise ContractEventExecutionGateError("contract_event_effect_required")
 
         try:
+            if self.history.confirmed_tip_height() != end_height:
+                raise ContractEventExecutionGateError("contract_event_history_tip_not_current")
             rebuilt = self.history.load(
                 contract_id=candidate.contract_id,
                 start_height=start_height,
@@ -73,6 +75,12 @@ class ContractEventExecutionGate:
                 expected_previous_hash=expected_previous_hash,
             )
         except (ContractEventHistoryError, ValueError) as exc:
+            raise ContractEventExecutionGateError(str(exc)) from exc
+
+        try:
+            if self.history.confirmed_tip_height() != end_height:
+                raise ContractEventExecutionGateError("contract_event_chain_tip_changed_during_scan")
+        except ContractEventHistoryError as exc:
             raise ContractEventExecutionGateError(str(exc)) from exc
 
         matches = [
@@ -108,7 +116,16 @@ class ContractEventExecutionGate:
 
         if final_verified.candidate != candidate:
             raise ContractEventExecutionGateError("contract_event_final_verification_mismatch")
+        try:
+            if self.history.confirmed_tip_height() != end_height:
+                raise ContractEventExecutionGateError("contract_event_chain_tip_changed_before_effect")
+        except ContractEventHistoryError as exc:
+            raise ContractEventExecutionGateError(str(exc)) from exc
+
         result = effect(final_verified)
         if hasattr(result, "__await__"):
+            close = getattr(result, "close", None)
+            if callable(close):
+                close()
             raise ContractEventExecutionGateError("contract_event_effect_must_be_synchronous")
         return result
