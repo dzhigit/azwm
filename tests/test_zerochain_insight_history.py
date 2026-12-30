@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from urllib.parse import parse_qs, urlsplit
 
 from azvm.chain_scan import ScannedBlock, ScannedInput, ScannedOutput, ScannedTransaction
 from integrations.zerochain.insight_history import (
@@ -47,19 +48,24 @@ def test_history_provider_returns_only_prior_transactions_verified_from_canonica
     )
     calls = []
 
+    indexed_items = [
+        {"txid": previous.txid, "blockhash": old_block.block_hash, "blockheight": 122, "confirmations": 5},
+        {"txid": same_block_previous.txid, "blockhash": current_block.block_hash, "blockheight": 123, "confirmations": 4},
+        {"txid": current.txid, "blockhash": current_block.block_hash, "blockheight": 123, "confirmations": 4},
+        {"txid": same_block_future.txid, "blockhash": current_block.block_hash, "blockheight": 123, "confirmations": 4},
+        {"txid": "9" * 64, "blockheight": -1, "confirmations": 0},
+    ]
+
     def opener(request, timeout):
         calls.append((request.full_url, timeout))
+        query = parse_qs(urlsplit(request.full_url).query)
+        start = int(query["from"][0])
+        end = int(query["to"][0])
         return FakeResponse({
-            "totalItems": 5,
-            "from": 0,
-            "to": 5,
-            "items": [
-                {"txid": previous.txid, "blockhash": old_block.block_hash, "blockheight": 122},
-                {"txid": same_block_previous.txid, "blockhash": current_block.block_hash, "blockheight": 123},
-                {"txid": current.txid, "blockhash": current_block.block_hash, "blockheight": 123},
-                {"txid": same_block_future.txid, "blockhash": current_block.block_hash, "blockheight": 123},
-                {"txid": "9" * 64, "blockheight": -1, "confirmations": 0},
-            ],
+            "totalItems": len(indexed_items),
+            "from": start,
+            "to": min(end, len(indexed_items)),
+            "items": indexed_items[start:end],
         })
 
     reader = SimpleNamespace(
@@ -72,14 +78,16 @@ def test_history_provider_returns_only_prior_transactions_verified_from_canonica
         "https://insight.example/insight-api-zero",
         {"MATRIX_139": "Zcontract"},
         reader,
-        page_size=10,
+        page_size=2,
         opener=opener,
     )
 
     result = provider(current_block, current)
 
-    assert len(calls) == 1
-    assert "/addrs/Zcontract/txs?from=0&to=10" in calls[0][0]
+    assert len(calls) == 3
+    assert "/addrs/Zcontract/txs?from=0&to=2" in calls[0][0]
+    assert "/addrs/Zcontract/txs?from=2&to=4" in calls[1][0]
+    assert "/addrs/Zcontract/txs?from=4&to=6" in calls[2][0]
     history = result["MATRIX_139"]["confirmed_transactions"]
     assert [item["txid"] for item in history] == [previous.txid, same_block_previous.txid]
     assert [item["block_height"] for item in history] == [122, 123]
