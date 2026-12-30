@@ -586,6 +586,8 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
     except ContractIngressExecutionError as exc:
         status = 409 if str(exc) == "contract_not_active" else 422
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=422, detail="execution_timeout") from exc
     except (KeyError, TypeError, ValueError, ContractOutputError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
