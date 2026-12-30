@@ -27,7 +27,7 @@ Fields:
 - `CONTRACT_ID` — stable uppercase contract identifier (1–32 characters;
   letters, digits, underscore and hyphen).
 - `VERSION` — decimal protocol version, currently `1`.
-- `SEQUENCE` — decimal per-contract event sequence (1–20 digits).
+- `SEQUENCE` — decimal sequence interpreted within the operation protocol (1–20 digits). It is not a global counter shared by every operation.
 
 The parser retains compatibility with the earlier marker-only form
 `ALTYN:CONTRACT:<OPERATION>`. A marker-only payload is recognizable but does
@@ -37,8 +37,10 @@ not provide a valid versioned event envelope.
 
 - `EVENT` marks a contract operation/state-transition transaction.
 - `PAYOUT` marks a transaction carrying the actual payout outputs.
-- Both use the same contract ID and event sequence when they represent the
-  same logical matrix event.
+- Both use the same contract ID, protocol version, and event sequence when they
+  represent the same logical matrix event. `REGISTER` has its own registration
+  sequence (currently `1`); it does not consume the matrix `EVENT` sequence.
+  Other operations require their own explicit sequence rules.
 - The chain transaction identity (txid and output index) remains the unique
   observed transaction/output identity; the sequence is an ordering field,
   not a substitute for transaction verification.
