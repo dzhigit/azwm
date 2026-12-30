@@ -94,6 +94,14 @@ def test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback():
         azvm_url="http://127.0.0.1:8000",
         submit_prepared=submissions.append,
         sequence_provider=lambda block, index, tx: 101,
+        contract_context_provider=lambda block, tx: {
+            "MATRIX_139": {
+                "confirmed_transactions": [
+                    {"txid": "22" * 32, "height": 99, "operation": "MINT", "amount_units": 150}
+                ],
+                "history_source": "zerochain_canonical",
+            }
+        },
         min_confirmations=2,
         source_factory=source_factory,
         rpc_opener=rpc_opener,
@@ -113,6 +121,14 @@ def test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback():
         {
             "txid": TXID,
             "sequence": 101,
+            "contract_context_by_id": {
+                "MATRIX_139": {
+                    "confirmed_transactions": [
+                        {"txid": "22" * 32, "height": 99, "operation": "MINT", "amount_units": 150}
+                    ],
+                    "history_source": "zerochain_canonical",
+                }
+            },
             "inputs": [{"coinbase": True}],
             "outputs": [{
                 "output_index": 0,
