@@ -237,7 +237,8 @@ class InsightCanonicalContractHistoryProvider:
 
             history.sort(key=lambda item: (item["block_height"], item["transaction_index"]))
             result[contract_id] = {
-                "history_source": "zerochain_canonical_chain",
+                "history_lookup": "zerochain_insight_address_index",
+                "transaction_verification": "zerochain_canonical_rpc",
                 "address": address,
                 "through_block_height": current_block.height,
                 "confirmed_transactions": history,
