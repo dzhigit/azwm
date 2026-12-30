@@ -1,6 +1,6 @@
 # ZeroChain node handoff — verified source interface
 
-Status: source-level interface identified; live node connection is not implemented.
+Status: source-level interface identified; reusable RPC transport and event worker implemented; live node connection is not configured.
 Checked: 2026-12-30.
 
 ## Confirmed in the available Zero source
@@ -44,11 +44,24 @@ The Zero source also documents the outgoing raw-transaction RPC flow:
 These are source-level findings, not proof that a particular deployed node has
 the same revision, configuration, wallet availability, or RPC permissions.
 
-## Implemented notification component
+## Implemented components
 
-`integrations/zerochain/zmq_events.py` contains a `ZeroChainZMQHashBlockSource` subscriber and a strict three-frame `hashblock` decoder. It converts the 32-byte digest to the node's displayed hexadecimal form and decodes the 4-byte little-endian publisher counter for diagnostics only. Unit coverage is in `tests/test_zerochain_zmq_events.py`.
-
-`integrations/zerochain/host_worker.py` now joins the notification to `ZeroChainBlockReader.get_block_by_hash()` and passes the verified block's transactions through `ZeroChainAZVMAdapter`. It requires an injected `sequence_provider`; it does not invent a sequence or reuse the ZeroMQ transport counter. Unit coverage is in `tests/test_zerochain_host_worker.py`. The live RPC transport, production sequence policy, reconnect recovery/checkpoint, and concrete outgoing transaction submit callback remain to be connected.
+- `integrations/zerochain/zmq_events.py`: `ZeroChainZMQHashBlockSource`
+  subscriber and strict three-frame `hashblock` decoder. The 4-byte publisher
+  counter is diagnostic only. Tests: `tests/test_zerochain_zmq_events.py`.
+- `integrations/zerochain/rpc_client.py`: authenticated HTTP JSON-RPC client
+  compatible with `ZeroChainBlockReader`. Endpoint, username, password, and
+  timeout are injected by the host; credentials are not logged. Node errors
+  are mapped to stable errors without exposing credentials. Tests:
+  `tests/test_zerochain_rpc_client.py`.
+- `integrations/zerochain/host_worker.py`: joins a hashblock notification to
+  `ZeroChainBlockReader.get_block_by_hash()` and passes the verified block's
+  transactions through `ZeroChainAZVMAdapter`. It requires an injected
+  `sequence_provider`; it does not invent a sequence or reuse the ZMQ counter.
+  Tests: `tests/test_zerochain_host_worker.py`.
+- `integrations/zerochain/azvm_adapter.py`: hands prepared AZVM requests to
+  the host's injected transaction-construction callback. That callback owns
+  funding, signing, and broadcast.
 
 ## Required host flow
 
@@ -56,7 +69,7 @@ the same revision, configuration, wallet availability, or RPC permissions.
 2. Decode the 32-byte block hash.
 3. Fetch the verbose block with `getblock(hash, 2)`.
 4. Require the returned hash to match, height to be valid, and confirmations to
-   be at least one.
+   be at least the configured minimum.
 5. Recheck `getblockhash(height)` against the same hash before delivery, so a
    reorg between notification and retrieval cannot be treated as canonical.
 6. Convert each transaction to the existing AZVM host-delivery shape and call
@@ -65,17 +78,19 @@ the same revision, configuration, wallet availability, or RPC permissions.
    construction/signing/submission boundary. AZVM itself remains unaware of
    node RPC, ZMQ, keys, signing, and broadcast.
 
-The host must have a recovery strategy for missed ZMQ notifications. ZMQ PUB
-notifications are wake-up signals, not a durable queue; on startup/reconnect,
-the host must reconcile its own delivery checkpoint against the canonical
-chain. That checkpoint belongs to the ZeroChain host adapter, not AZVM.
+The reusable JSON-RPC transport and worker now exist, but a live node endpoint
+and credentials have not been configured or exercised. The host also needs a
+recovery strategy for missed ZMQ notifications. ZMQ PUB notifications are
+wake-up signals, not a durable queue; on startup/reconnect, the host must
+reconcile its own delivery checkpoint against the canonical chain. That
+checkpoint belongs to the ZeroChain host adapter, not AZVM.
 
 ## Sequence caveat — do not silently substitute
 
 The 4-byte ZMQ sequence is a publisher transport counter. The source increments
 it in memory after publishing a message; it is not a durable, per-contract
-operation sequence and can reset when the node process restarts. It must not be
-copied into AZVM's required contract `sequence` field.
+operation sequence and can reset when the node process restarts. It must not
+be copied into AZVM's required contract `sequence` field.
 
 AZVM currently requires a positive sequence supplied by the ZeroChain host and
 passes it unchanged into Lua and the outgoing marker. The stable chain-derived
@@ -86,14 +101,12 @@ counter or silently use the ZMQ transport counter.
 ## Remaining live integration work
 
 - Confirm the exact Zero source commit/build used by the target node.
-- Confirm enabled ZMQ endpoint and RPC authentication/permissions on that node.
-- Implement the ZMQ subscriber and canonical-block retrieval/recheck in the
-  ZeroChain host adapter.
+- Configure and test the actual ZMQ endpoint and RPC authentication/permissions.
 - Agree and implement the deterministic chain-derived operation sequence.
-- Connect prepared AZVM outputs to the existing ZeroChain funding/signing/
-  submission path.
-- Add integration tests for reconnect recovery, duplicate block notifications,
-  reorgs, and idempotent delivery.
+- Connect the prepared-output callback to the actual ZeroChain wallet funding,
+  signing, and submission flow.
+- Add durable reconnect recovery and integration tests for duplicate block
+  notifications, reorgs, and idempotent delivery.
 
 ## Source files inspected
 
@@ -104,4 +117,3 @@ counter or silently use the ZMQ transport counter.
 - `zerocurrencycoin/Zero/src/rpc/rawtransaction.cpp`
 - `AltynGroup/AltynZExplorer/src/zero-rpc.ts`
 - `AltynGroup/AltynZExplorer/src/index.ts`
-
