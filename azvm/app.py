@@ -101,6 +101,7 @@ class IncomingTransactionRequest(BaseModel):
     sequence: StrictInt = Field(gt=0)
     inputs: list[dict[str, Any]] = Field(default_factory=list)
     outputs: list[dict[str, Any]] = Field(min_length=1)
+    contract_context_by_id: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 def lua_to_json(value, depth=0, seen=None, budget=None):
@@ -541,7 +542,14 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
                 for item in request.outputs
             ),
         )
-        deliveries = contract_ingress.route(transaction, sequence=request.sequence)
+        context_size = _json_size_bytes(request.contract_context_by_id)
+        if context_size > MAX_INPUT_BYTES:
+            raise HTTPException(status_code=413, detail="contract_context_too_large")
+        deliveries = contract_ingress.route(
+            transaction,
+            sequence=request.sequence,
+            contract_context_by_id=request.contract_context_by_id,
+        )
         results = []
         for delivery in deliveries:
             if not _execution_slots.acquire(blocking=False):
