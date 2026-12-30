@@ -147,3 +147,56 @@ def test_rejects_malformed_non_coinbase_input_outpoint():
     payload["tx"][1]["vin"][0]["txid"] = "invalid"
     with pytest.raises(ZeroChainBlockParseError, match="zerochain_prev_txid_invalid"):
         parse_verbose_block(payload)
+
+
+
+def _op_return_script(payload: bytes) -> str:
+    if len(payload) > 75:
+        raise ValueError("test pushdata exceeds direct-push range")
+    return "6a" + bytes([len(payload)]).hex() + payload.hex()
+
+
+def test_parses_register_marker_with_binary_policy_hash_within_op_return_limit():
+    policy_hash = bytes(range(32))
+    payload = (
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:"
+        + policy_hash
+    )
+    assert len(payload) <= 80
+
+    output = type(parse_verbose_block(verbose_block()).transactions[1].outputs[1])(
+        output_index=1,
+        amount_units=0,
+        script_hex=_op_return_script(payload),
+        address=None,
+    )
+
+    assert output.has_contract_marker is True
+    assert output.contract_operation == "REGISTER"
+    assert output.contract_metadata == {
+        "operation": "REGISTER",
+        "contract_id": "MATRIX_139",
+        "protocol_version": 1,
+        "sequence": 1,
+        "policy_hash": policy_hash.hex(),
+    }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1",
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 31,
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 33,
+        b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:1:" + b"\\x11" * 32,
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 32 + b":extra",
+    ],
+)
+def test_rejects_invalid_register_policy_commitment(payload):
+    output = type(parse_verbose_block(verbose_block()).transactions[1].outputs[1])(
+        output_index=1,
+        amount_units=0,
+        script_hex=_op_return_script(payload),
+        address=None,
+    )
+    assert output.contract_metadata is None
