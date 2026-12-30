@@ -150,7 +150,7 @@ def test_runs_effect_after_history_sequence_and_final_verification():
 
     assert result == "committed"
     assert calls == [first.event_id]
-    assert len(history.verifier.calls) == 1
+    assert len(history.verifier.calls) == 2
     assert len(authorizer.calls) == 1
     assert history.calls == [{
         "contract_id": CONTRACT,
@@ -334,6 +334,38 @@ def test_chain_anchor_is_required_for_signer_policy():
         )
 
 
+
+
+
+def test_same_height_event_reorg_during_register_recheck_blocks_effect():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+
+    class ReorgOnSecondVerification(FakeVerifier):
+        def verify(self, candidate):
+            self.calls.append(candidate)
+            if len(self.calls) == 2:
+                raise ValueError("zerochain_block_not_canonical")
+            return VerifiedContractEvent(candidate, confirmations=4)
+
+    history.verifier = ReorgOnSecondVerification()
+    gate, _ = authorized_gate(history)
+
+    with pytest.raises(
+        ContractEventExecutionGateError,
+        match="zerochain_block_not_canonical",
+    ):
+        gate.run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert len(history.verifier.calls) == 2
+    assert calls == []
 
 def test_registration_anchor_is_rechecked_after_final_event_verification():
     item = candidate(1, "a")
