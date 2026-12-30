@@ -46,6 +46,19 @@ class ZeroChainBlockReader:
             raise ZeroChainBlockReadError("zerochain_confirmed_tip_unavailable")
         return confirmed_height
 
+    def get_canonical_block_hash(self, height: int) -> str:
+        """Return the active-chain hash currently mapped to a block height."""
+        if type(height) is not int or height < 0:
+            raise ValueError("zerochain_requested_height_invalid")
+        canonical_hash = self._rpc_call("getblockhash", [height])
+        if (
+            not isinstance(canonical_hash, str)
+            or len(canonical_hash) != 64
+            or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
+        ):
+            raise ZeroChainBlockReadError("zerochain_canonical_block_hash_invalid")
+        return canonical_hash.lower()
+
     def get_block(
         self,
         height: int,
@@ -152,13 +165,6 @@ class ZeroChainBlockReader:
 
         # Re-check every height after the complete range has been read.
         for block in blocks:
-            canonical_hash = self._rpc_call("getblockhash", [block.height])
-            if (
-                not isinstance(canonical_hash, str)
-                or len(canonical_hash) != 64
-                or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
-            ):
-                raise ZeroChainBlockReadError("zerochain_canonical_block_hash_invalid")
-            if canonical_hash.lower() != block.block_hash:
+            if self.get_canonical_block_hash(block.height) != block.block_hash:
                 raise ZeroChainBlockReadError("zerochain_block_not_canonical")
         return tuple(blocks)
