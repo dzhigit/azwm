@@ -309,16 +309,19 @@ class ContractRegistrationAnchorVerifier:
 
         valid_registrations: list[tuple[Any, Any, int, dict[str, Any]]] = []
         for block, transaction, transaction_index, metadata in registrations:
-            # Only the exact supported REGISTER envelope and commitment can
-            # become an activation candidate. Other markers are inert noise.
-            if (
-                (block.height, transaction_index)
-                >= (candidate.block_height, candidate.transaction_index)
-                or metadata.get("protocol_version") != 1
-                or metadata.get("sequence") != 1
-                or metadata.get("policy_hash") != policy["policy_hash"]
+            # A REGISTER marker after the event cannot anchor that event.
+            if (block.height, transaction_index) >= (
+                candidate.block_height, candidate.transaction_index
             ):
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_not_before_event"
+                )
+            if metadata.get("protocol_version") != 1 or metadata.get("sequence") != 1:
                 continue
+            if metadata.get("policy_hash") != policy["policy_hash"]:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_policy_commitment_mismatch"
+                )
 
             matching_outputs = [
                 output for output in transaction.outputs
@@ -328,7 +331,16 @@ class ContractRegistrationAnchorVerifier:
                 continue
             registration_output = matching_outputs[0]
             if candidate.recipient != registration_output.address:
-                continue
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_event_address_mismatch"
+                )
+
+            # Count structurally valid registrations before signer authorization:
+            # a second REGISTER marker is a duplicate even if its inputs are bad.
+            if len(valid_registrations) > 1:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_not_unique"
+                )
 
             registration_candidate = ContractEventCandidate(
                 contract_id=candidate.contract_id,
@@ -380,10 +392,8 @@ class ContractRegistrationAnchorVerifier:
                     raise ContractRegistrationAnchorError(
                         "contract_registration_changed_before_authorization_complete"
                     )
-            except ContractEventSenderAuthorizationError:
-                # An unauthorized fake REGISTER is not authoritative and must
-                # not be able to DoS a different, correctly authorized one.
-                continue
+            except ContractEventSenderAuthorizationError as exc:
+                raise ContractRegistrationAnchorError(str(exc)) from exc
             except (
                 ZeroChainInsightDeltasError,
                 ValueError,
