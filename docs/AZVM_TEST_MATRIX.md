@@ -20,15 +20,17 @@ implemented yet.
 | Lua timeout is returned as an execution error rather than an unhandled server error. | `tests/test_contract_output.py::test_incoming_route_maps_lua_timeout_to_execution_timeout` | Synthetic HTTP |
 | Missing approved source is reported as a service-side failure. | `tests/test_contract_output.py::test_incoming_route_returns_service_error_when_approved_source_is_missing` | Synthetic HTTP |
 
+| Host handoff forwards the canonical transaction to AZVM and only passes prepared requests to the ZeroChain callback. | `tests/test_zerochain_azvm_adapter.py::test_delivers_confirmed_transaction_and_submits_each_prepared_request`; malformed response and envelope tests in the same file | Adapter unit |
+
 ## Explicitly not covered yet
 
-- A live ZeroChain node or host adapter delivering confirmed transactions.
+- A live ZeroChain node event source calling the host handoff adapter with confirmed canonical transactions.
 - Chain inclusion, confirmation depth, and canonical-chain checks by ZeroChain.
-- Signing, submission, broadcast, and confirmation of the outgoing prepared request.
+- A concrete ZeroChain submit callback performing funding, signing, submission, broadcast, and confirmation of outgoing prepared requests.
 - End-to-end retry/idempotency behavior between the host adapter and ZeroChain.
 - Production deployment and persistent multi-process operation.
 
-The HTTP tests construct synthetic transactions and exercise the AZVM route.
+The HTTP and host-handoff tests construct synthetic transactions and exercise the AZVM route and adapter boundary.
 They are not evidence of live blockchain connectivity. ZeroChain remains
 responsible for validating incoming transactions and signing/broadcasting
 outgoing ones; the missing host adapter must connect those responsibilities
