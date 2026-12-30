@@ -4,24 +4,24 @@ Experimental Lua execution runtime for AltynZ contracts.
 
 ## Status
 
-Experimental runtime. The current address-first contract path accepts an incoming
-transaction already delivered by a ZeroChain host adapter, resolves the contract
-by its registered output address, executes its ACTIVE Lua version, and returns
-an unsigned transaction request with an `ALTYN:CONTRACT` OP_RETURN marker.
+Experimental runtime. The address-first contract path accepts an incoming
+transaction from the authenticated ZeroChain host, resolves the contract by
+its registered output address, executes its ACTIVE Lua version, and returns an
+unsigned transaction request with an `ALTYN:CONTRACT` OP_RETURN marker.
 
-The ZeroChain host adapter itself is not yet implemented here: this repository
-does not currently watch the chain, receive node notifications, sign, submit,
-or broadcast the prepared transaction. Those responsibilities remain with
-ZeroChain and its adapter. Do not treat the HTTP route or its synthetic tests as
-proof of live blockchain connectivity or production payment authorization.
+A reusable ZeroChain host runtime is now assembled under
+`integrations/zerochain/`: ZMQ `hashblock` wake-up → canonical Zero-node RPC
+block verification → address-history reconstruction from Insight, with each
+transaction rechecked against the canonical block → authenticated AZVM handoff
+→ the host's existing transaction-construction callback. The live node endpoint,
+credentials, sequence policy, and production submit callback are not configured
+or exercised yet. Synthetic CI tests are not proof of live blockchain
+connectivity or production payment authorization.
 
 ## API
 
-- `POST /contracts/address` — register a contract's ZeroChain address.
-- `POST /transactions/incoming` — accept a transaction already delivered by
-  the host adapter and return one prepared transaction request per registered
-  contract output. The incoming OP_RETURN marker is not used to select a
-  contract.
+- `POST /contracts/address` — admin-authenticated registration of a contract's ZeroChain address (`AZVM_ADMIN_TOKEN`).
+- `POST /transactions/incoming` — host-authenticated delivery using `AZVM_HOST_TOKEN`; returns one prepared transaction request per registered contract output. The incoming OP_RETURN marker is not used to select a contract.
 - `GET /health` — service health.
 - `POST /execute` — disabled by default; available only for isolated
   development when `AZVM_ENABLE_RAW_EXECUTE=true`.
@@ -81,17 +81,18 @@ See [infra_mcp/README.md](infra_mcp/README.md) for connector setup and required 
 
 ## ZeroChain host handoff boundary
 
-A thin host-side handoff module is available at
-`integrations/zerochain/azvm_adapter.py`. The trusted ZeroChain node path
-calls `process_confirmed_transaction` only after the node has accepted and
-confirmed the transaction. The adapter forwards the canonical transaction
-fields and ZeroChain-provided sequence to `POST /transactions/incoming`, then
-passes each `prepared_for_zerochain` request to the host's existing
-`submit_prepared` callback.
+The host-side integration is assembled under `integrations/zerochain/`.
+`host_runtime.py` composes the ZMQ hashblock source, authenticated ZeroChain
+JSON-RPC client, canonical block reader, history provider, worker, and AZVM
+adapter. The host supplies the contract sequence policy, RPC credentials,
+`AZVM_HOST_TOKEN`, and its existing `submit_prepared` callback.
 
+The adapter sends a Bearer token to `POST /transactions/incoming`; the service
+fails closed when `AZVM_HOST_TOKEN` is missing or mismatched. Address-registry
+writes and contract administration separately require `AZVM_ADMIN_TOKEN`.
 The callback is the ZeroChain transaction-construction boundary. It—not AZVM—
-owns transaction funding, signing, submission, and broadcast. The adapter does
-not watch blocks, verify confirmations, parse incoming OP_RETURN metadata, or
-hold keys. A live node event source and concrete ZeroChain submit callback are
-still required; this module is the tested handoff seam, not a live node
-integration.
+owns funding, signing, submission, and broadcast. See
+[docs/ZEROCHAIN_NODE_HANDOFF.md](docs/ZEROCHAIN_NODE_HANDOFF.md) for source-level
+interface findings and remaining live-integration gates, and
+[docs/MATRIX_139_CHAIN_MIGRATION.md](docs/MATRIX_139_CHAIN_MIGRATION.md) for
+the 1–3–9 production reducer gates.
