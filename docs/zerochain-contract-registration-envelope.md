@@ -54,7 +54,8 @@ shielded, missing-index, ambiguous, or noncanonical cases fail closed.
 
 `chain_scan.py` now parses this compact REGISTER envelope and tests its
 length and malformed variants. The concrete read-only registration history verifier is implemented as
-`ContractRegistrationAnchorVerifier` and can be injected into
+`ContractRegistrationAnchorVerifier`. It rebuilds the range in bounded,
+parent-hash-linked chunks (without persisting a local cursor) and can be injected into
 `ContractEventExecutionGate`. It also recomputes the local policy digest before
 using the signer list and compares the spent-index block identity and
 confirmations with the canonical block snapshot. It requires a unique earlier REGISTER, matches
