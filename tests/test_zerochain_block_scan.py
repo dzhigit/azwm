@@ -151,9 +151,13 @@ def test_rejects_malformed_non_coinbase_input_outpoint():
 
 
 def _op_return_script(payload: bytes) -> str:
-    if len(payload) > 75:
-        raise ValueError("test pushdata exceeds direct-push range")
-    return "6a" + bytes([len(payload)]).hex() + payload.hex()
+    if len(payload) <= 75:
+        push = bytes([len(payload)])
+    elif len(payload) <= 255:
+        push = b"\\x4c" + bytes([len(payload)])
+    else:
+        raise ValueError("test pushdata exceeds PUSHDATA1 range")
+    return "6a" + push.hex() + payload.hex()
 
 
 def test_parses_register_marker_with_binary_policy_hash_within_op_return_limit():
@@ -186,7 +190,7 @@ def test_parses_register_marker_with_binary_policy_hash_within_op_return_limit()
     "payload",
     [
         b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1",
-        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 31,
+        b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\x11" * 31,
         b"ALTYN:CONTRACT:REGISTER:MATRIX_139:1:1:" + b"\\x11" * 33,
         b"ALTYN:CONTRACT:EVENT:MATRIX_139:1:1:" + b"\\x11" * 32,
         b"ALTYN:CONTRACT:REGISTER:A:1:1:" + b"\\x11" * 32 + b":extra",
