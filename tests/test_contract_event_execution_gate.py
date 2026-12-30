@@ -314,7 +314,7 @@ def test_sender_authorization_is_mandatory_before_effect():
         )
 
     assert calls == []
-    assert len(history.verifier.calls) == 1
+    assert len(history.verifier.calls) == 0
 
 
 def test_chain_anchor_is_required_for_signer_policy():
