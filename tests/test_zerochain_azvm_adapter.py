@@ -73,8 +73,8 @@ def test_rejects_malformed_azvm_response_without_submitting():
     submitted = []
     adapter = ZeroChainAZVMAdapter(
         "http://azvm:8000",
-        host_token="test-host-secret",
         submitted.append,
+        host_token="test-host-secret",
         post_json=lambda *_: {"unexpected": []},
     )
 
@@ -89,8 +89,8 @@ def test_does_not_submit_unprepared_transaction_request():
     submitted = []
     adapter = ZeroChainAZVMAdapter(
         "http://azvm:8000",
-        host_token="test-host-secret",
         submitted.append,
+        host_token="test-host-secret",
         post_json=lambda *_: {
             "deliveries": [{
                 "contract_id": "MATRIX_139",
@@ -117,8 +117,8 @@ def test_rejects_invalid_host_envelope_before_delivery(txid, sequence, code):
     called = []
     adapter = ZeroChainAZVMAdapter(
         "http://azvm:8000",
-        host_token="test-host-secret",
         lambda _: None,
+        host_token="test-host-secret",
         post_json=lambda *_: called.append(True) or {"deliveries": []},
     )
 
