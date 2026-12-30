@@ -115,7 +115,9 @@ class ScannedOutput:
     def contract_metadata(self) -> dict[str, str | int] | None:
         """Parse the compact, versioned contract event envelope.
 
-        Wire form: ALTYN:CONTRACT:<OP>:<CONTRACT_ID>:<VERSION>:<SEQUENCE>.
+        Base wire form: ALTYN:CONTRACT:<OP>:<CONTRACT_ID>:<VERSION>:<SEQUENCE>.
+        REGISTER additionally appends a colon and exactly 32 raw bytes holding
+        the SHA-256 signer-policy commitment. Other operations cannot append it.
         Older marker-only payloads remain recognizable but have no metadata.
         """
         payload = self.op_return_payload
