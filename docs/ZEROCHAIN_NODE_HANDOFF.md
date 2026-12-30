@@ -46,7 +46,9 @@ the same revision, configuration, wallet availability, or RPC permissions.
 
 ## Implemented notification component
 
-`integrations/zerochain/zmq_events.py` now contains a `ZeroChainZMQHashBlockSource` subscriber and a strict three-frame `hashblock` decoder. It converts the 32-byte digest to the node's displayed hexadecimal form and decodes the 4-byte little-endian publisher counter for diagnostics only. Unit coverage is in `tests/test_zerochain_zmq_events.py`. This is a notification source primitive, not yet a full block watcher or delivery worker.
+`integrations/zerochain/zmq_events.py` contains a `ZeroChainZMQHashBlockSource` subscriber and a strict three-frame `hashblock` decoder. It converts the 32-byte digest to the node's displayed hexadecimal form and decodes the 4-byte little-endian publisher counter for diagnostics only. Unit coverage is in `tests/test_zerochain_zmq_events.py`.
+
+`integrations/zerochain/host_worker.py` now joins the notification to `ZeroChainBlockReader.get_block_by_hash()` and passes the verified block's transactions through `ZeroChainAZVMAdapter`. It requires an injected `sequence_provider`; it does not invent a sequence or reuse the ZeroMQ transport counter. Unit coverage is in `tests/test_zerochain_host_worker.py`. The live RPC transport, production sequence policy, reconnect recovery/checkpoint, and concrete outgoing transaction submit callback remain to be connected.
 
 ## Required host flow
 
