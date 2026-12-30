@@ -120,6 +120,8 @@ sequence policy, or signing keys are hard-coded in AZVM.
 
 The reusable runtime is assembled and covered by mocked end-to-end tests, but
 a live node endpoint and credentials have not been configured or exercised.
+The ZeroChain Insight API source exposes `GET /addrs/:addrs/txs` with `from`/`to` pagination and returns `totalItems` plus transaction items. The provider pages through this endpoint; unconfirmed items are excluded. This endpoint is used only as an address-to-TXID lookup accelerator. The Zero node RPC supplies the actual transaction contents and proves each TXID is present in the canonical block at the reported height/hash.
+
 The Insight address index is a lookup accelerator, not a source of transaction
 contents or canonicality. The provider checks each referenced transaction
 against the active ZeroChain chain through RPC; the configured index must still
