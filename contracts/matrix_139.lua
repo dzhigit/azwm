@@ -1,6 +1,13 @@
--- ALTYN 1-3-9 matrix: deterministic first-pass test contract.
--- One Mint: 150 units = 15 referrer + up to 135 matrix + system remainder.
--- Existing queue is processed before the new participant is appended.
+-- LEGACY ARITHMETIC SIMULATOR ONLY — DO NOT APPROVE OR ACTIVATE.
+-- This draft uses input.event and input.state and is intentionally NOT the
+-- address-first, chain-only ZeroChain contract implementation.
+-- Its FileStateStore-backed tests preserve the agreed payout arithmetic:
+-- Mint 150 units = 15 referrer + up to 135 matrix + system remainder;
+-- existing queue is serviced FIFO before a new participant is appended.
+-- Production migration must derive all progress from confirmed ZeroChain
+-- transactions supplied in input.contract_context. Do not copy this script's
+-- input.state model into production. Mint identity/referrer encoding and
+-- exact PAYOUT transaction shape still require real confirmed TX samples.
 
 local LEVELS = {
     { amount = 5, required = 1 },
