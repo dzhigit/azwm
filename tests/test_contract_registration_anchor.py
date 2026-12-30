@@ -445,7 +445,7 @@ def test_rejects_registration_search_range_reorg_before_authorization(tmp_path):
 def test_rejects_registration_search_range_reorg_during_authorization(tmp_path):
     verifier, policy = setup(tmp_path)
     verifier.reader.canonical_hash_sequences = {
-        10: [REGISTER_BLOCK_HASH, REGISTER_BLOCK_HASH, "f" * 64],
+        10: [REGISTER_BLOCK_HASH, "f" * 64],
     }
 
     with pytest.raises(
