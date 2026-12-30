@@ -169,42 +169,65 @@ class ContractRegistrationAnchorVerifier:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_event_above_confirmed_tip"
                 )
-            blocks = self.reader.get_blocks(
-                self.registration_start_height,
-                candidate.block_height,
-                min_confirmations=self.min_confirmations,
-                expected_previous_hash=self.expected_previous_hash,
-            )
+            if candidate.block_height < self.registration_start_height:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_range_invalid"
+                )
+            max_blocks = getattr(self.reader, "max_blocks", 1_000)
+            if type(max_blocks) is not int or max_blocks < 1:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_reader_batch_limit_invalid"
+                )
         except ContractRegistrationAnchorError:
             raise
         except (ValueError, RuntimeError) as exc:
             raise ContractRegistrationAnchorError(str(exc)) from exc
 
         registrations: list[tuple[Any, Any, int, dict[str, Any]]] = []
-        for block in blocks:
-            for transaction_index, transaction in enumerate(block.transactions):
-                markers = [
-                    output for output in transaction.outputs
-                    if output.has_contract_marker
-                ]
-                register_markers = [
-                    output for output in markers
-                    if output.contract_operation == "REGISTER"
-                ]
-                if not register_markers:
-                    continue
-                if len(markers) != 1 or len(register_markers) != 1:
-                    raise ContractRegistrationAnchorError(
-                        "contract_registration_marker_ambiguous"
-                    )
-                metadata = register_markers[0].contract_metadata
-                if metadata is None:
-                    raise ContractRegistrationAnchorError(
-                        "contract_registration_metadata_invalid"
-                    )
-                if metadata["contract_id"] != candidate.contract_id:
-                    continue
-                registrations.append((block, transaction, transaction_index, metadata))
+        scan_height = self.registration_start_height
+        expected_parent = self.expected_previous_hash
+        while scan_height <= candidate.block_height:
+            chunk_end = min(candidate.block_height, scan_height + max_blocks - 1)
+            try:
+                blocks = self.reader.get_blocks(
+                    scan_height,
+                    chunk_end,
+                    min_confirmations=self.min_confirmations,
+                    expected_previous_hash=expected_parent,
+                )
+            except (ValueError, RuntimeError) as exc:
+                raise ContractRegistrationAnchorError(str(exc)) from exc
+            expected_count = chunk_end - scan_height + 1
+            if len(blocks) != expected_count:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_history_incomplete"
+                )
+            for block in blocks:
+                for transaction_index, transaction in enumerate(block.transactions):
+                    markers = [
+                        output for output in transaction.outputs
+                        if output.has_contract_marker
+                    ]
+                    register_markers = [
+                        output for output in markers
+                        if output.contract_operation == "REGISTER"
+                    ]
+                    if not register_markers:
+                        continue
+                    if len(markers) != 1 or len(register_markers) != 1:
+                        raise ContractRegistrationAnchorError(
+                            "contract_registration_marker_ambiguous"
+                        )
+                    metadata = register_markers[0].contract_metadata
+                    if metadata is None:
+                        raise ContractRegistrationAnchorError(
+                            "contract_registration_metadata_invalid"
+                        )
+                    if metadata["contract_id"] != candidate.contract_id:
+                        continue
+                    registrations.append((block, transaction, transaction_index, metadata))
+            expected_parent = blocks[-1].block_hash
+            scan_height = chunk_end + 1
 
         if len(registrations) != 1:
             raise ContractRegistrationAnchorError(
