@@ -62,18 +62,30 @@ separately registered authorization policy.
 
 ## RPC and script-format blockers to resolve first
 
-- The current scanner uses `getblock <height> 2`, which provides input
-  outpoints but the current parser does not preserve scriptSig/witness data.
-- Resolving a previous output by txid may depend on `getrawtransaction`
-  availability and `txindex`; the repository's existing block-scan review
-  explicitly warns not to assume txindex is enabled.
+- The current Zero source's `getblock <height> 2` path calls `TxToJSON`, which
+  includes each transparent input's `scriptSig.hex` as well as its prevout
+  outpoint. AZVM's current `ScannedInput` parser discards that scriptSig, so
+  the data is available from the RPC but not yet retained by our scanner.
+- `TxToJSON` does not include the previous output's locking script. Resolving
+  that prevout by txid may depend on `getrawtransaction` availability and
+  `txindex`; the RPC help explicitly says historical lookup is not guaranteed
+  without `-txindex`. The expanded transaction serializer can add input
+  address/value when `spentindex` is enabled, but `getblock 2` uses the basic
+  `TxToJSON` serializer, not that expanded form. Do not assume either index is
+  enabled on the deployed node.
 - A block-scanning alternative may reconstruct prevout ownership by building
   a temporary UTXO view from earlier canonical blocks, but that is a separate
   bounded/rebuildable index design and must handle spends, reorgs, and pruning.
 - P2PKH, P2SH, multisig, and any shielded input forms have different ownership
   semantics. No support is assumed for P2SH, multisig, or shielded inputs.
-- The exact ZeroChain RPC response shape and deployed-node configuration have
-  not yet been demonstrated against a live/test node in this project.
+- The source-level RPC behavior is now confirmed against the public
+  `zerocurrencycoin/Zero` master source: `blockchain.cpp` routes verbosity 2
+  through `blockToJSON(..., true)`, which calls `TxToJSON`; `rawtransaction.cpp`
+  shows `TxToJSON` serializing `vin[].scriptSig.hex`, while the separate
+  `TxToJSONExpanded` adds spent-index input address/value fields.
+- The exact deployed ZeroChain node version, enabled `txindex`/`spentindex`
+  settings, and live/test RPC response have not yet been demonstrated in this
+  project. Source inspection is not a live-node test.
 
 ## Safe implementation order
 
