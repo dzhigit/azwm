@@ -163,6 +163,9 @@ def test_rejects_incomplete_block_range_even_if_reader_returns_partial_data():
         def get_confirmed_tip_height(self, *, min_confirmations):
             return 11
 
+        def get_canonical_block_hash(self, height):
+            return make_block(height).block_hash
+
         def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
             return (make_block(start, make_tx("a", 1)),)
 
