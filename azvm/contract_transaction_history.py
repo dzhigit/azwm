@@ -147,6 +147,10 @@ class ContractTransactionHistoryReader:
             tip_after = tip_reader(min_confirmations=self.min_confirmations)
         except (ValueError, RuntimeError) as exc:
             raise ContractTransactionHistoryError(str(exc)) from exc
+        if type(tip_after) is not int or tip_after < 0:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_confirmed_tip_invalid"
+            )
         if tip_after != tip_before:
             raise ContractTransactionHistoryError(
                 "contract_transaction_history_confirmed_tip_changed"
