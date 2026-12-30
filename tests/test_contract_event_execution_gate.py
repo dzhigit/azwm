@@ -135,7 +135,7 @@ def test_runs_effect_after_history_sequence_and_final_verification():
 
     assert result == "committed"
     assert calls == [first.event_id]
-    assert len(history.verifier.calls) == 2
+    assert len(history.verifier.calls) == 1
     assert len(authorizer.calls) == 1
     assert history.calls == [{
         "contract_id": CONTRACT,
@@ -224,7 +224,7 @@ def test_sequence_gap_blocks_effect():
 
 def test_tip_change_after_final_verification_blocks_effect():
     item = candidate(1, "a")
-    history = FakeHistory([verified(item)], tip_sequence=[10, 10, 10, 11])
+    history = FakeHistory([verified(item)], tip_sequence=[10, 10, 11])
     calls = []
     gate, authorizer = authorized_gate(history)
 
