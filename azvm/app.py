@@ -95,6 +95,7 @@ class ContractAddressRequest(BaseModel):
 
 class IncomingTransactionRequest(BaseModel):
     txid: str = Field(min_length=64, max_length=64)
+    sequence: StrictInt = Field(gt=0)
     inputs: list[dict[str, Any]] = Field(default_factory=list)
     outputs: list[dict[str, Any]] = Field(min_length=1)
 
@@ -566,7 +567,7 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
             transaction_request = build_transaction_request(
                 contract_id=delivery.contract_id,
                 version=active["version"],
-                sequence=result.get("sequence"),
+                sequence=request.sequence,
                 source_address=delivery.recipient,
                 result=result,
                 operation=result.get("operation", "PAYOUT"),
