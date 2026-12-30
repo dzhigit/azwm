@@ -21,6 +21,10 @@ from .insight_deltas_reader import (
     ZeroChainInsightDeltasError,
 )
 from .registry import ContractAddressRegistry
+from .contract_signer_policy import (
+    ContractSignerPolicyError,
+    contract_signer_policy_hash,
+)
 
 
 class ContractRegistrationAnchorError(ValueError):
@@ -94,6 +98,13 @@ class ContractRegistrationAnchorVerifier:
             or any(char not in "0123456789abcdef" for char in policy["policy_hash"])
         ):
             raise ContractRegistrationAnchorError("contract_registration_policy_invalid")
+        try:
+            if contract_signer_policy_hash(policy) != policy["policy_hash"]:
+                raise ContractRegistrationAnchorError(
+                    "contract_registration_policy_hash_invalid"
+                )
+        except ContractSignerPolicyError as exc:
+            raise ContractRegistrationAnchorError(str(exc)) from exc
 
         try:
             confirmed_tip = self.reader.get_confirmed_tip_height(
