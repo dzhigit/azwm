@@ -18,12 +18,18 @@ class AZVMDeliveryError(RuntimeError):
     """AZVM did not accept or could not process a delivered transaction."""
 
 
-def _post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+def _post_json(
+    url: str, payload: dict[str, Any], timeout: float, *, host_token: str
+) -> dict[str, Any]:
     body = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
     request = Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {host_token}",
+        },
         method="POST",
     )
     try:
@@ -48,11 +54,14 @@ class ZeroChainAZVMAdapter:
         azvm_url: str,
         submit_prepared: Callable[[dict[str, Any]], Any],
         *,
+        host_token: str,
         timeout: float = 10.0,
-        post_json: Callable[[str, dict[str, Any], float], dict[str, Any]] = _post_json,
+        post_json: Callable[[str, dict[str, Any], float], dict[str, Any]] | None = None,
     ) -> None:
         if not isinstance(azvm_url, str) or not azvm_url.startswith(("http://", "https://")):
             raise ValueError("azvm_url_invalid")
+        if not isinstance(host_token, str) or not host_token or host_token != host_token.strip():
+            raise ValueError("azvm_host_token_required")
         if not callable(submit_prepared):
             raise ValueError("submit_prepared_required")
         if type(timeout) not in (int, float) or timeout <= 0:
@@ -60,7 +69,14 @@ class ZeroChainAZVMAdapter:
         self.azvm_url = azvm_url.rstrip("/") + "/transactions/incoming"
         self.submit_prepared = submit_prepared
         self.timeout = float(timeout)
-        self.post_json = post_json
+        self.host_token = host_token
+        if post_json is not None and not callable(post_json):
+            raise ValueError("post_json_invalid")
+        self.post_json = post_json or (
+            lambda url, payload, timeout: _post_json(
+                url, payload, timeout, host_token=self.host_token
+            )
+        )
 
     def process_confirmed_transaction(
         self,
