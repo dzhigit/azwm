@@ -52,10 +52,22 @@ def make_block(height, *transactions):
 
 
 class Reader:
-    def __init__(self, blocks, error=None):
+    def __init__(self, blocks, error=None, tip_heights=None, tip_height=None):
         self.blocks = tuple(blocks)
         self.error = error
         self.calls = []
+        self.tip_heights = list(tip_heights or [])
+        self.tip_height = (
+            tip_height if tip_height is not None
+            else self.blocks[-1].height if self.blocks
+            else 10
+        )
+
+    def get_confirmed_tip_height(self, *, min_confirmations):
+        assert min_confirmations >= 1
+        if self.tip_heights:
+            return self.tip_heights.pop(0)
+        return self.tip_height
 
     def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
         self.calls.append((start, end, min_confirmations, expected_previous_hash))
@@ -130,6 +142,9 @@ def test_rejects_duplicate_txid_in_contract_history():
 
 def test_rejects_incomplete_block_range_even_if_reader_returns_partial_data():
     class PartialReader:
+        def get_confirmed_tip_height(self, *, min_confirmations):
+            return 11
+
         def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
             return (make_block(start, make_tx("a", 1)),)
 
@@ -158,6 +173,41 @@ def test_rejects_invalid_contract_id_before_reading_chain():
             expected_previous_hash=PARENT,
         )
 
+
+
+def test_rejects_stale_history_end_height_before_scanning():
+    reader = Reader([make_block(10, make_tx("a", 1))], tip_height=11)
+
+    with pytest.raises(
+        ContractTransactionHistoryError,
+        match="contract_transaction_history_tip_mismatch",
+    ):
+        ContractTransactionHistoryReader(reader).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash=PARENT,
+        )
+
+    assert reader.calls == []
+
+
+def test_rejects_confirmed_tip_change_during_history_replay():
+    reader = Reader(
+        [make_block(10, make_tx("a", 1))],
+        tip_heights=[10, 11],
+    )
+
+    with pytest.raises(
+        ContractTransactionHistoryError,
+        match="contract_transaction_history_confirmed_tip_changed",
+    ):
+        ContractTransactionHistoryReader(reader).load(
+            contract_id=CONTRACT,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash=PARENT,
+        )
 
 def test_fails_closed_when_zerochain_cannot_supply_history():
     reader = Reader([], error=RuntimeError("zerochain_unavailable"))
