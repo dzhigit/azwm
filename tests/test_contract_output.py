@@ -1,3 +1,13 @@
+import pytest
+
+HOST_HEADERS = {"Authorization": "Bearer test-host-secret"}
+
+
+@pytest.fixture(autouse=True)
+def configure_host_auth(monkeypatch):
+    monkeypatch.setenv("AZVM_HOST_TOKEN", "test-host-secret")
+
+
 import azvm.app as app_module
 from fastapi.testclient import TestClient
 
@@ -85,6 +95,7 @@ end
                 "address": address,
             }],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 200
@@ -120,6 +131,7 @@ def test_incoming_route_requires_zerochain_sequence():
                 "address": "Zcontract",
             }],
         },
+        headers=HOST_HEADERS,
     )
     assert response.status_code == 422
 
@@ -167,6 +179,7 @@ def test_incoming_route_returns_conflict_for_inactive_contract(tmp_path, monkeyp
                 "address": address,
             }],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 409
@@ -248,6 +261,7 @@ end
                 },
             ],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 200
@@ -303,6 +317,7 @@ def test_incoming_route_ignores_unregistered_address_and_op_return_marker(tmp_pa
                 },
             ],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 200
@@ -363,6 +378,7 @@ def test_incoming_route_maps_lua_timeout_to_execution_timeout(tmp_path, monkeypa
                 "address": address,
             }],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 422
@@ -420,8 +436,29 @@ def test_incoming_route_returns_service_error_when_approved_source_is_missing(tm
                 "address": address,
             }],
         },
+        headers=HOST_HEADERS,
     )
 
     assert response.status_code == 503
     assert response.json()["detail"] == "contract_source_not_found"
 
+
+
+
+def test_incoming_route_rejects_unauthenticated_host_delivery():
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "9" * 64,
+            "sequence": 1,
+            "inputs": [],
+            "outputs": [{
+                "output_index": 0,
+                "amount_units": 150,
+                "script_hex": "76a914" + "11" * 20 + "88ac",
+                "address": "Zcontract",
+            }],
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "unauthorized"
