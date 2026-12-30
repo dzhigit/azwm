@@ -8,6 +8,7 @@ from azvm.chain_reader import ZeroChainBlockReader
 
 from .azvm_adapter import ZeroChainAZVMAdapter
 from .host_worker import ContractContextProvider, SequenceProvider, ZeroChainBlockHandoffWorker
+from .insight_history import InsightCanonicalContractHistoryProvider
 from .rpc_client import ZeroChainJSONRPCClient
 from .zmq_events import ZeroChainZMQHashBlockSource
 
@@ -54,6 +55,9 @@ def build_zerochain_host_runtime(
     submit_prepared: Callable[[dict[str, Any]], Any],
     sequence_provider: SequenceProvider,
     contract_context_provider: ContractContextProvider | None = None,
+    insight_history_api_url: str | None = None,
+    contract_addresses_by_id: dict[str, str] | None = None,
+    history_opener: Callable[..., Any] | None = None,
     min_confirmations: int = 1,
     rpc_timeout: float = 10.0,
     azvm_timeout: float = 10.0,
@@ -87,6 +91,22 @@ def build_zerochain_host_runtime(
             submit_prepared,
             **adapter_kwargs,
         )
+        if contract_context_provider is not None and (
+            insight_history_api_url is not None or contract_addresses_by_id is not None
+        ):
+            raise ValueError("zerochain_history_provider_configuration_conflict")
+        if (insight_history_api_url is None) != (contract_addresses_by_id is None):
+            raise ValueError("zerochain_history_provider_configuration_incomplete")
+        if insight_history_api_url is not None and contract_addresses_by_id is not None:
+            history_kwargs: dict[str, Any] = {"min_confirmations": min_confirmations}
+            if history_opener is not None:
+                history_kwargs["opener"] = history_opener
+            contract_context_provider = InsightCanonicalContractHistoryProvider(
+                insight_history_api_url,
+                contract_addresses_by_id,
+                block_reader,
+                **history_kwargs,
+            )
         worker = ZeroChainBlockHandoffWorker(
             block_reader,
             adapter,
