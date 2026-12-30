@@ -221,7 +221,28 @@ class ContractEventExecutionGate:
         try:
             if self.history.confirmed_tip_height() != end_height:
                 raise ContractEventExecutionGateError("contract_event_chain_tip_changed_before_effect")
+            # Revalidate REGISTER after the final EVENT read. This forces a
+            # fresh canonical registration-range scan and fresh REGISTER
+            # input/prevout authorization at the last authorization boundary.
+            # It still cannot make an external callback atomic with consensus;
+            # callbacks must remain idempotent by event_id.
+            if self.policy_anchor_verifier(candidate, policy) is not True:
+                raise ContractEventExecutionGateError(
+                    "contract_event_signer_policy_anchor_changed_before_effect"
+                )
+            if self.history.confirmed_tip_height() != end_height:
+                raise ContractEventExecutionGateError(
+                    "contract_event_chain_tip_changed_after_registration_recheck"
+                )
         except ContractEventHistoryError as exc:
+            raise ContractEventExecutionGateError(str(exc)) from exc
+        except (
+            ContractSignerPolicyError,
+            ZeroChainInsightDeltasError,
+            ContractEventSenderAuthorizationError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
             raise ContractEventExecutionGateError(str(exc)) from exc
 
         result = effect(final_verified)
