@@ -45,6 +45,7 @@ class InsightCanonicalContractHistoryProvider:
         min_confirmations: int = 1,
         timeout: float = 20.0,
         opener: Callable[..., Any] = urlopen,
+        prevout_address_resolver: Callable[[str, int], str | None] | None = None,
     ) -> None:
         if not isinstance(insight_api_url, str) or not insight_api_url.startswith(("http://", "https://")):
             raise ValueError("zerochain_history_endpoint_invalid")
@@ -67,6 +68,8 @@ class InsightCanonicalContractHistoryProvider:
             raise ValueError("zerochain_history_timeout_invalid")
         if not callable(opener):
             raise ValueError("zerochain_history_opener_invalid")
+        if prevout_address_resolver is not None and not callable(prevout_address_resolver):
+            raise ValueError("zerochain_history_prevout_resolver_invalid")
 
         self.insight_api_url = insight_api_url.rstrip("/")
         self.addresses_by_contract_id = dict(addresses_by_contract_id)
@@ -76,6 +79,7 @@ class InsightCanonicalContractHistoryProvider:
         self.min_confirmations = min_confirmations
         self.timeout = float(timeout)
         self.opener = opener
+        self.prevout_address_resolver = prevout_address_resolver
 
     def _fetch_page(self, address: str, start: int, end: int) -> dict[str, Any]:
         query = urlencode({
@@ -233,7 +237,33 @@ class InsightCanonicalContractHistoryProvider:
                     raise ZeroChainHistoryError("zerochain_history_transaction_not_in_canonical_block")
                 if height == current_block.height and tx_index >= current_index:
                     continue
-                history.append(self._transaction_dict(block.transactions[tx_index], block, tx_index))
+
+                transaction = block.transactions[tx_index]
+                touches_contract_address = any(
+                    output.address == address for output in transaction.outputs
+                )
+                if not touches_contract_address:
+                    if self.prevout_address_resolver is None:
+                        raise ZeroChainHistoryError(
+                            "zerochain_history_prevout_resolver_required"
+                        )
+                    try:
+                        touches_contract_address = any(
+                            not item.coinbase
+                            and self.prevout_address_resolver(
+                                item.txid, item.output_index
+                            ) == address
+                            for item in transaction.inputs
+                        )
+                    except Exception as exc:
+                        raise ZeroChainHistoryError(
+                            "zerochain_history_prevout_lookup_failed"
+                        ) from exc
+                if not touches_contract_address:
+                    raise ZeroChainHistoryError(
+                        "zerochain_history_transaction_not_related_to_contract_address"
+                    )
+                history.append(self._transaction_dict(transaction, block, tx_index))
 
             history.sort(key=lambda item: (item["block_height"], item["transaction_index"]))
             result[contract_id] = {
