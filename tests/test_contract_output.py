@@ -162,3 +162,96 @@ def test_incoming_route_returns_conflict_for_inactive_contract(tmp_path, monkeyp
     assert response.status_code == 409
     assert response.json()["detail"] == "contract_not_active"
 
+def test_incoming_route_executes_each_registered_output_for_its_contract(tmp_path, monkeypatch):
+    source = """
+function execute(input)
+    return {
+        operation = "PAYOUT",
+        outputs = {
+            { address = input.delivery.recipient, amount_units = input.delivery.amount_units - 1 }
+        }
+    }
+end
+"""
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    stored = sources.put(source)
+    addresses = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+
+    registrations = [
+        ("CONTRACT_A", "ZcontractA"),
+        ("CONTRACT_B", "ZcontractB"),
+    ]
+    for contract_id, address in registrations:
+        lifecycle.register_version(
+            contract_id=contract_id,
+            version="1",
+            source_sha=stored["source_sha"],
+            artifact_sha="b" * 40,
+        )
+        lifecycle.transition(contract_id=contract_id, version="1", status="VERIFYING")
+        lifecycle.transition(contract_id=contract_id, version="1", status="APPROVED")
+        lifecycle.transition(contract_id=contract_id, version="1", status="ACTIVE")
+        addresses.register(
+            contract_id=contract_id,
+            chain="ZeroChain",
+            network="testnet",
+            address=address,
+        )
+
+    monkeypatch.setattr(app_module, "contract_registry", lifecycle)
+    monkeypatch.setattr(app_module, "contract_sources", sources)
+    monkeypatch.setattr(app_module, "contract_addresses", addresses)
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress",
+        app_module.ContractTransactionIngress(
+            addresses, chain="ZeroChain", network="testnet"
+        ),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress_executor",
+        app_module.ApprovedContractTransactionExecutor(
+            lifecycle, sources, app_module.execute_lua
+        ),
+    )
+
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "e" * 64,
+            "sequence": 24,
+            "inputs": [],
+            "outputs": [
+                {
+                    "output_index": 0,
+                    "amount_units": 100,
+                    "script_hex": "76a914" + "11" * 20 + "88ac",
+                    "address": "ZcontractA",
+                },
+                {
+                    "output_index": 1,
+                    "amount_units": 200,
+                    "script_hex": "76a914" + "22" * 20 + "88ac",
+                    "address": "ZcontractB",
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    deliveries = response.json()["deliveries"]
+    assert [item["contract_id"] for item in deliveries] == [
+        "CONTRACT_A",
+        "CONTRACT_B",
+    ]
+    assert [item["transaction_request"]["outputs"][0]["amount_units"] for item in deliveries] == [
+        99,
+        199,
+    ]
+    assert [item["transaction_request"]["metadata"] for item in deliveries] == [
+        "ALTYN:CONTRACT:PAYOUT:CONTRACT_A:1:24",
+        "ALTYN:CONTRACT:PAYOUT:CONTRACT_B:1:24",
+    ]
+
