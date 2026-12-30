@@ -65,7 +65,8 @@ the same revision, configuration, wallet availability, or RPC permissions.
   `ZeroChainBlockReader.get_block_by_hash()` and passes the verified block's
   transactions through `ZeroChainAZVMAdapter`. It requires an injected
   `sequence_provider`; it does not invent a sequence or reuse the ZMQ counter.
-  Tests: `tests/test_zerochain_host_worker.py`.
+  An optional `contract_context_provider` injects per-contract canonical history
+  supplied by the trusted host. Tests: `tests/test_zerochain_host_worker.py`.
 - `integrations/zerochain/host_runtime.py`: composition root that wires the
   ZMQ source, authenticated RPC client, canonical block reader, AZVM adapter,
   worker, and host submission callback. `process_next()` performs one complete
@@ -87,8 +88,13 @@ The host builds `build_zerochain_host_runtime(...)` with:
 - the required confirmation floor.
 
 Then the host event loop calls `runtime.process_next()` for each event and
-closes the runtime during shutdown. No credentials, live endpoints, sequence
-policy, or signing keys are hard-coded in AZVM.
+closes the runtime during shutdown. The host may also inject
+`contract_context_provider(block, transaction)`, returning a mapping from
+contract ID to read-only canonical confirmed transaction history. The adapter
+passes this mapping to AZVM; ingress attaches only the matching contract's
+context, and Lua receives it as `input.contract_context`. AZVM bounds the JSON
+payload size and keeps no copy of this history. No credentials, live endpoints,
+sequence policy, or signing keys are hard-coded in AZVM.
 
 ## Required host flow
 
@@ -129,6 +135,7 @@ counter or silently use the ZMQ transport counter.
 
 - Confirm the exact Zero source commit/build used by the target node.
 - Configure and test the actual ZMQ endpoint and RPC authentication/permissions.
+- Implement and verify the concrete canonical-history provider against the target ZeroChain history source; the host injection boundary exists, but no complete source is wired yet.
 - Agree and implement the deterministic chain-derived operation sequence.
 - Connect the prepared-output callback to the actual ZeroChain wallet funding,
   signing, and submission flow.
