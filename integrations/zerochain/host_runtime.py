@@ -58,7 +58,6 @@ def build_zerochain_host_runtime(
     insight_history_api_url: str | None = None,
     contract_addresses_by_id: dict[str, str] | None = None,
     history_opener: Callable[..., Any] | None = None,
-    history_prevout_address_resolver: Callable[[str, int], str | None] | None = None,
     min_confirmations: int = 1,
     rpc_timeout: float = 10.0,
     azvm_timeout: float = 10.0,
@@ -102,8 +101,6 @@ def build_zerochain_host_runtime(
             history_kwargs: dict[str, Any] = {"min_confirmations": min_confirmations}
             if history_opener is not None:
                 history_kwargs["opener"] = history_opener
-            if history_prevout_address_resolver is not None:
-                history_kwargs["prevout_address_resolver"] = history_prevout_address_resolver
             contract_context_provider = InsightCanonicalContractHistoryProvider(
                 insight_history_api_url,
                 contract_addresses_by_id,
