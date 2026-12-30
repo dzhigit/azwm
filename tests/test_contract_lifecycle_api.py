@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from azvm.contract_lifecycle import ContractLifecycleRegistry
 from azvm.contract_source_store import ContractSourceStore
+from azvm.registry import ContractAddressRegistry
 from azvm.contract_executor import ActiveContractExecutor
 from azvm.matrix import FileStateStore, MatrixEngine
 
@@ -335,3 +336,34 @@ def test_contract_source_upload_rejects_invalid_unicode_with_422(tmp_path, monke
     assert response.json()["detail"][0]["type"] == "string_unicode"
     assert "input" not in response.json()["detail"][0]
 
+
+
+
+def test_contract_address_registry_write_requires_admin_token(tmp_path, monkeypatch):
+    setup_registry(tmp_path, monkeypatch)
+    address_registry = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+    monkeypatch.setattr(runtime, "contract_addresses", address_registry)
+    payload = {
+        "contract_id": "MATRIX_139",
+        "chain": "ZeroChain",
+        "network": "mainnet",
+        "address": "t1contractaddress",
+        "signer_ref": "signer:matrix:139",
+    }
+
+    denied = client.post("/contracts/address", json=payload)
+    assert denied.status_code == 401
+    assert denied.json()["detail"] == "unauthorized"
+    assert address_registry.addresses_for("MATRIX_139") == []
+
+    registered = client.post(
+        "/contracts/address", json=payload, headers=headers()
+    )
+    assert registered.status_code == 200
+    assert registered.json()["status"] == "registered"
+
+    duplicate = client.post(
+        "/contracts/address", json=payload, headers=headers()
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["status"] == "duplicate"
