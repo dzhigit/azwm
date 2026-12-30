@@ -136,3 +136,78 @@ def test_history_provider_rejects_truncated_address_index_history():
 
     with pytest.raises(ZeroChainHistoryError, match="zerochain_history_limit_exceeded"):
         provider(block, block.transactions[0])
+
+
+
+def test_history_provider_includes_contract_spends_only_after_prevout_address_proof():
+    incoming = _tx("1" * 64)
+    payout = ScannedTransaction(
+        txid="2" * 64,
+        inputs=(ScannedInput(incoming.txid, 0, False),),
+        outputs=(ScannedOutput(0, 5, "76a914" + "22" * 20 + "88ac", "Zparticipant"),),
+    )
+    current = _tx("3" * 64)
+    old_block = ScannedBlock("a" * 64, 122, 5, "b" * 64, (incoming,))
+    current_block = ScannedBlock(
+        "c" * 64, 123, 4, old_block.block_hash, (payout, current)
+    )
+    indexed_items = [
+        {"txid": incoming.txid, "blockhash": old_block.block_hash, "blockheight": 122, "confirmations": 5},
+        {"txid": payout.txid, "blockhash": current_block.block_hash, "blockheight": 123, "confirmations": 4},
+        {"txid": current.txid, "blockhash": current_block.block_hash, "blockheight": 123, "confirmations": 4},
+    ]
+    provider = InsightCanonicalContractHistoryProvider(
+        "https://insight.example/insight-api-zero",
+        {"MATRIX_139": "Zcontract"},
+        SimpleNamespace(
+            get_block_by_hash=lambda block_hash, min_confirmations: {
+                old_block.block_hash: old_block,
+                current_block.block_hash: current_block,
+            }[block_hash]
+        ),
+        opener=lambda *_args, **_kwargs: FakeResponse({
+            "totalItems": len(indexed_items),
+            "from": 0,
+            "to": len(indexed_items),
+            "items": indexed_items,
+        }),
+        prevout_address_resolver=lambda txid, output_index: (
+            "Zcontract" if (txid, output_index) == (incoming.txid, 0) else None
+        ),
+    )
+
+    history = provider(current_block, current)["MATRIX_139"]["confirmed_transactions"]
+
+    assert [item["txid"] for item in history] == [incoming.txid, payout.txid]
+    assert history[1]["outputs"][0]["address"] == "Zparticipant"
+
+
+def test_history_provider_fails_closed_for_indexed_transaction_unrelated_to_address():
+    unrelated = ScannedTransaction(
+        txid="5" * 64,
+        inputs=(ScannedInput("6" * 64, 0, False),),
+        outputs=(ScannedOutput(0, 7, "76a914" + "33" * 20 + "88ac", "Zother"),),
+    )
+    current = _tx("7" * 64)
+    block = ScannedBlock("d" * 64, 123, 4, "e" * 64, (unrelated, current))
+    provider = InsightCanonicalContractHistoryProvider(
+        "https://insight.example/insight-api-zero",
+        {"MATRIX_139": "Zcontract"},
+        SimpleNamespace(get_block_by_hash=lambda *_args, **_kwargs: block),
+        opener=lambda *_args, **_kwargs: FakeResponse({
+            "totalItems": 2,
+            "from": 0,
+            "to": 2,
+            "items": [
+                {"txid": unrelated.txid, "blockhash": block.block_hash, "blockheight": 123},
+                {"txid": current.txid, "blockhash": block.block_hash, "blockheight": 123},
+            ],
+        }),
+        prevout_address_resolver=lambda *_args: None,
+    )
+
+    with pytest.raises(
+        ZeroChainHistoryError,
+        match="zerochain_history_transaction_not_related_to_contract_address",
+    ):
+        provider(block, current)
