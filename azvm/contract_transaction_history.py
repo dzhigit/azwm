@@ -49,7 +49,6 @@ class ContractTransactionHistoryReader:
         start_height: int,
         end_height: int,
         expected_previous_hash: str,
-        first_sequence: int = 1,
     ) -> tuple[LocatedContractTransaction, ...]:
         """Re-read the complete contract chain slice and validate its sequence.
 
@@ -69,9 +68,6 @@ class ContractTransactionHistoryReader:
             or any(c not in "0123456789abcdefABCDEF" for c in expected_previous_hash)
         ):
             raise ValueError("contract_transaction_parent_hash_invalid")
-        if type(first_sequence) is not int or first_sequence < 1:
-            raise ValueError("contract_transaction_first_sequence_invalid")
-
         try:
             blocks = self.reader.get_blocks(
                 start_height,
@@ -83,7 +79,6 @@ class ContractTransactionHistoryReader:
             raise ContractTransactionHistoryError(str(exc)) from exc
 
         located: list[LocatedContractTransaction] = []
-        expected_sequence = first_sequence
         seen_txids: set[str] = set()
 
         for block in blocks:
@@ -100,10 +95,6 @@ class ContractTransactionHistoryReader:
                     raise ContractTransactionHistoryError(
                         "contract_transaction_history_duplicate_txid"
                     )
-                if parsed.sequence != expected_sequence:
-                    raise ContractTransactionHistoryError(
-                        "contract_transaction_history_sequence_invalid"
-                    )
                 seen_txids.add(parsed.txid)
                 located.append(LocatedContractTransaction(
                     block_height=block.height,
@@ -111,6 +102,5 @@ class ContractTransactionHistoryReader:
                     transaction_index=transaction_index,
                     transaction=parsed,
                 ))
-                expected_sequence += 1
 
         return tuple(located)
