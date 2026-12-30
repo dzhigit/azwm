@@ -1,4 +1,5 @@
 import pytest
+from types import SimpleNamespace
 
 from azvm.contract_event_execution_gate import (
     ContractEventExecutionGate,
@@ -45,6 +46,7 @@ class FakeVerifier:
 class FakeHistory:
     def __init__(self, events, verification_error=None, tip_sequence=None):
         self.events = tuple(events)
+        self.reader = FakeBlockReader(self.events)
         self.verifier = FakeVerifier(verification_error)
         self.calls = []
         self.tip_sequence = list(tip_sequence or [])
@@ -65,6 +67,54 @@ class FakeHistory:
         return self.events
 
 
+
+class FakeBlockReader:
+    def __init__(self, events):
+        self.events = tuple(events)
+
+    def get_block_by_hash(self, block_hash, *, min_confirmations):
+        event = next(item.candidate for item in self.events if item.candidate.block_hash == block_hash)
+        return SimpleNamespace(
+            block_hash=event.block_hash,
+            height=event.block_height,
+            transactions=(SimpleNamespace(txid=event.txid),),
+        )
+
+
+class FakePolicyRegistry:
+    def resolve(self, *, contract_id, chain, network):
+        return {
+            "schema_version": 1,
+            "policy_version": 1,
+            "mode": "ALL_INPUTS_P2PKH_ALLOWLIST",
+            "authorized_signer_addresses": ("signer-address",),
+        }
+
+
+class FakeDeltasReader:
+    def get_block_deltas(self, block_hash):
+        return SimpleNamespace(block_hash=block_hash)
+
+
+class FakeSenderAuthorizer:
+    def __init__(self):
+        self.calls = []
+
+    def authorize_candidate(self, candidate, block_deltas, transaction, *, authorized_signer_addresses):
+        self.calls.append((candidate, block_deltas, transaction, authorized_signer_addresses))
+
+
+def authorized_gate(history):
+    authorizer = FakeSenderAuthorizer()
+    gate = ContractEventExecutionGate(
+        history,
+        sender_authorizer=authorizer,
+        signer_policy_registry=FakePolicyRegistry(),
+        insight_deltas_reader=FakeDeltasReader(),
+    )
+    return gate, authorizer
+
+
 def verified(item):
     return VerifiedContractEvent(item, confirmations=4)
 
@@ -72,7 +122,7 @@ def verified(item):
 def test_runs_effect_after_history_sequence_and_final_verification():
     first = candidate(1, "a")
     history = FakeHistory([verified(first)])
-    gate = ContractEventExecutionGate(history)
+    gate, authorizer = authorized_gate(history)
     calls = []
 
     result = gate.run_if_authorized(
@@ -85,7 +135,8 @@ def test_runs_effect_after_history_sequence_and_final_verification():
 
     assert result == "committed"
     assert calls == [first.event_id]
-    assert len(history.verifier.calls) == 1
+    assert len(history.verifier.calls) == 2
+    assert len(authorizer.calls) == 1
     assert history.calls == [{
         "contract_id": CONTRACT,
         "start_height": 10,
@@ -173,11 +224,12 @@ def test_sequence_gap_blocks_effect():
 
 def test_tip_change_after_final_verification_blocks_effect():
     item = candidate(1, "a")
-    history = FakeHistory([verified(item)], tip_sequence=[10, 10, 11])
+    history = FakeHistory([verified(item)], tip_sequence=[10, 10, 10, 11])
     calls = []
+    gate, authorizer = authorized_gate(history)
 
     with pytest.raises(ContractEventExecutionGateError, match="tip_changed_before_effect"):
-        ContractEventExecutionGate(history).run_if_authorized(
+        gate.run_if_authorized(
             item,
             start_height=10,
             end_height=10,
@@ -228,3 +280,24 @@ def test_rejects_async_effect_before_chain_reads():
     assert history.tip_calls == 0
     assert history.calls == []
     assert calls == []
+
+
+def test_sender_authorization_is_mandatory_before_effect():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+
+    with pytest.raises(
+        ContractEventExecutionGateError,
+        match="contract_event_sender_authorization_unconfigured",
+    ):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert calls == []
+    assert len(history.verifier.calls) == 1
