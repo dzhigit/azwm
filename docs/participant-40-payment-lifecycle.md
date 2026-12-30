@@ -236,3 +236,17 @@ If RPC access or credentials are unavailable, record that as a blocker. Do not i
 ## Scope and safety
 
 This document does not change the 1-3-9 economics, the 40-payment retirement rule, FIFO, referral rules, or current AZVM execution behavior. It does not implement a provider, sign or broadcast transactions, remove the local journal, change secrets, or deploy anything. Existing `pending_review` intents remain unconfirmed accounting records until actual ZeroChain outputs are independently verified.
+
+## Implemented pure progress derivation (2026-12-30)
+
+`azvm.matrix_lifecycle` now contains pure helpers for translating between the
+existing Lua queue tuple (`level`, `paid`) and lifetime payout count
+(`paid_total`). It covers all boundaries from 0/40 through 40/40 and marks
+40/40 as retired with no next payout. Active queue validation rejects a
+completed level-4 tuple and malformed/non-integer counters.
+
+This helper is deliberately not a state provider and does not prove that any
+payout occurred. It only interprets a progress tuple supplied by a caller;
+canonical transaction/output verification and chain-derived state remain
+prerequisites. It does not change the Lua contract, economics, queue order, or
+payout status.
