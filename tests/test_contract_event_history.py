@@ -44,9 +44,10 @@ def make_block(height, *, sequence=None, tx_char="a", confirmations=4):
 
 
 class FakeReader:
-    def __init__(self, blocks, error=None):
+    def __init__(self, blocks, error=None, verification_error=None):
         self.blocks = tuple(blocks)
         self.error = error
+        self.verification_error = verification_error
         self.range_calls = []
         self.block_calls = []
 
@@ -62,6 +63,8 @@ class FakeReader:
 
     def get_block_by_hash(self, block_hash, *, min_confirmations=1):
         self.block_calls.append((block_hash, min_confirmations))
+        if self.verification_error:
+            raise self.verification_error
         for block in self.blocks:
             if block.block_hash == block_hash:
                 if block.confirmations < min_confirmations:
@@ -148,3 +151,18 @@ def test_validates_history_range_inputs(tmp_path, kwargs, error):
     item = provider(tmp_path, FakeReader([make_block(10)]))
     with pytest.raises(ValueError, match=error):
         item.load(**kwargs)
+
+
+def test_reorg_between_range_scan_and_event_verification_fails_closed(tmp_path):
+    blocks = [make_block(10, sequence=1, tx_char="a")]
+    reader = FakeReader(
+        blocks,
+        verification_error=ZeroChainBlockReadError("zerochain_block_not_canonical"),
+    )
+    with pytest.raises(ContractEventHistoryError, match="zerochain_block_not_canonical"):
+        provider(tmp_path, reader).load(
+            contract_id=CONTRACT, start_height=10, end_height=10,
+            expected_previous_hash=PARENT,
+        )
+    assert reader.range_calls
+    assert reader.block_calls == [(blocks[0].block_hash, 3)]
