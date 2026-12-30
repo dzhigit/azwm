@@ -23,7 +23,7 @@ ExecuteLua = Callable[[str, dict[str, Any]], Any]
 def transaction_input(delivery: IncomingContractTransaction) -> dict[str, Any]:
     """Build the Lua input from the delivered transaction without parsing labels."""
     tx = delivery.transaction
-    return {
+    input_data = {
         "contract_id": delivery.contract_id,
         "chain": delivery.chain,
         "network": delivery.network,
@@ -55,6 +55,9 @@ def transaction_input(delivery: IncomingContractTransaction) -> dict[str, Any]:
             "amount_units": delivery.amount_units,
         },
     }
+    if delivery.contract_context:
+        input_data["contract_context"] = delivery.contract_context
+    return input_data
 
 
 class ApprovedContractTransactionExecutor:
