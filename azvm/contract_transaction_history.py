@@ -12,7 +12,6 @@ import re
 from .chain_reader import ZeroChainBlockReader
 from .contract_transaction import (
     ContractTransaction,
-    ContractTransactionParseError,
     extract_contract_transaction,
 )
 
