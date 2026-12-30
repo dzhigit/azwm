@@ -102,5 +102,6 @@ class ZeroChainAZVMAdapter:
                 raise AZVMDeliveryError("azvm_prepared_request_invalid")
             if prepared.get("chain") != "ZeroChain" or not isinstance(prepared.get("outputs"), list):
                 raise AZVMDeliveryError("azvm_prepared_request_invalid")
-            submitted.append(self.submit_prepared(prepared))
+            self.submit_prepared(prepared)
+            submitted.append(prepared)
         return submitted
