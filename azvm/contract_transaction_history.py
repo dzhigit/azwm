@@ -7,6 +7,7 @@ canonical range again from the activation boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from .chain_reader import ZeroChainBlockReader
 from .contract_transaction import (
@@ -14,6 +15,9 @@ from .contract_transaction import (
     ContractTransactionParseError,
     extract_contract_transaction,
 )
+
+
+_CONTRACT_ID_TOKEN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{0,31}$")
 
 
 class ContractTransactionHistoryError(ValueError):
@@ -50,13 +54,14 @@ class ContractTransactionHistoryReader:
         end_height: int,
         expected_previous_hash: str,
     ) -> tuple[LocatedContractTransaction, ...]:
-        """Re-read the complete contract chain slice and validate its sequence.
+        """Re-read the complete contract chain slice in canonical order.
 
-        The start boundary and parent hash must come from the contract's
-        canonical activation/registration transaction. No recent-range
-        shortcut is permitted: missing earlier operations would change truth.
+        Operation-specific verifiers validate their own sequence domains. The
+        start boundary and parent hash must come from canonical activation.
+        No recent-range shortcut is permitted: missing earlier operations
+        would change truth.
         """
-        if not isinstance(contract_id, str) or not contract_id.strip():
+        if not isinstance(contract_id, str) or not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
             raise ValueError("contract_transaction_contract_id_invalid")
         if type(start_height) is not int or start_height < 0:
             raise ValueError("contract_transaction_start_height_invalid")
@@ -78,16 +83,32 @@ class ContractTransactionHistoryReader:
         except (ValueError, RuntimeError) as exc:
             raise ContractTransactionHistoryError(str(exc)) from exc
 
+        expected_count = end_height - start_height + 1
+        if len(blocks) != expected_count:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_incomplete"
+            )
+
         located: list[LocatedContractTransaction] = []
         seen_txids: set[str] = set()
+        expected_height = start_height
+        expected_parent = expected_previous_hash.lower()
 
         for block in blocks:
+            if (
+                block.height != expected_height
+                or block.previous_block_hash != expected_parent
+                or block.confirmations < self.min_confirmations
+            ):
+                raise ContractTransactionHistoryError(
+                    "contract_transaction_history_chain_invalid"
+                )
             for transaction_index, raw_tx in enumerate(block.transactions):
                 try:
                     parsed = extract_contract_transaction(
                         raw_tx, contract_id=contract_id
                     )
-                except (ValueError, ContractTransactionParseError) as exc:
+                except ValueError as exc:
                     raise ContractTransactionHistoryError(str(exc)) from exc
                 if parsed is None:
                     continue
@@ -102,5 +123,7 @@ class ContractTransactionHistoryReader:
                     transaction_index=transaction_index,
                     transaction=parsed,
                 ))
+            expected_height += 1
+            expected_parent = block.block_hash
 
         return tuple(located)
