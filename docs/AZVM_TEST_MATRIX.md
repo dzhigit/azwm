@@ -1,8 +1,8 @@
 # AZVM test matrix
 
 This matrix follows the address-first execution contract. It distinguishes
-synthetic AZVM-side tests from the live ZeroChain integration, which is not
-implemented yet.
+synthetic AZVM-side tests, mocked host-pipeline tests, and live ZeroChain
+integration, which is not yet configured against a production node.
 
 ## Required behavior and current tests
 
@@ -19,26 +19,38 @@ implemented yet.
 | AZVM returns a prepared request only; it does not sign or broadcast. | `tests/test_contract_output.py::test_incoming_route_executes_active_lua_and_returns_labeled_transaction` | Synthetic HTTP |
 | Lua timeout is returned as an execution error rather than an unhandled server error. | `tests/test_contract_output.py::test_incoming_route_maps_lua_timeout_to_execution_timeout` | Synthetic HTTP |
 | Missing approved source is reported as a service-side failure. | `tests/test_contract_output.py::test_incoming_route_returns_service_error_when_approved_source_is_missing` | Synthetic HTTP |
-
-| Host handoff forwards the canonical transaction to AZVM and only passes prepared requests to the ZeroChain callback. | `tests/test_zerochain_azvm_adapter.py::test_delivers_confirmed_transaction_and_submits_each_prepared_request`; malformed response and envelope tests in the same file | Adapter unit |
+| The ZeroChain adapter forwards a confirmed transaction to AZVM and passes prepared requests to the injected host callback. | `tests/test_zerochain_azvm_adapter.py::test_delivers_confirmed_transaction_and_submits_each_prepared_request`; malformed response and envelope tests in the same file | Adapter unit |
+| A hashblock notification is decoded and never reused as contract sequence. | `tests/test_zerochain_zmq_events.py`; `tests/test_zerochain_host_worker.py` | Host unit |
+| RPC block retrieval checks hash, confirmation floor, and active-chain hash mapping before handoff. | `tests/test_zerochain_block_reader.py::test_reader_fetches_hashblock_notification_and_checks_active_chain` and rejection tests | RPC reader unit |
+| Authenticated JSON-RPC transport works with the canonical block reader. | `tests/test_zerochain_rpc_client.py::test_rpc_transport_plugs_into_reader_and_checks_canonical_block` | Mocked integration |
+| ZMQ → RPC → AZVM → host submission callback is wired end-to-end. | `tests/test_zerochain_host_runtime.py::test_host_runtime_composes_zmq_rpc_azvm_and_submit_callback` | Mocked integration |
 
 ## ZeroChain node interface research
 
-The source-level ZMQ/RPC findings and remaining live-integration requirements are recorded in [`ZEROCHAIN_NODE_HANDOFF.md`](ZEROCHAIN_NODE_HANDOFF.md). In particular, the node's 4-byte ZMQ publisher counter is not a durable contract operation sequence and must not be passed through as AZVM `sequence`.
+The source-level ZMQ/RPC findings and remaining live-integration requirements
+are recorded in [ZEROCHAIN_NODE_HANDOFF.md](ZEROCHAIN_NODE_HANDOFF.md).
+The node's 4-byte ZMQ publisher counter is not a durable contract operation
+sequence and must not be passed through as AZVM `sequence`.
 
 ## Explicitly not covered yet
 
-- A live ZeroChain node event source calling the host handoff adapter with confirmed canonical transactions.
-- Chain inclusion, confirmation depth, and canonical-chain checks by ZeroChain.
-- A concrete ZeroChain submit callback performing funding, signing, submission, broadcast, and confirmation of outgoing prepared requests.
-- End-to-end retry/idempotency behavior between the host adapter and ZeroChain.
+- A live connection to the target ZeroChain node using its deployed revision,
+  configured ZMQ endpoint, and RPC credentials.
+- The production chain-derived contract sequence policy.
+- A concrete ZeroChain submit callback performing funding, signing, submission,
+  broadcast, and confirmation of outgoing prepared requests.
+- Durable reconnect recovery and end-to-end retry/idempotency behavior.
+- A read-only view of the contract's prior canonical confirmed transactions in
+  Lua input. The current Lua input contains the triggering transaction,
+  sequence, and delivery only. This must be supplied from ZeroChain's
+  canonical history by the trusted host path; AZVM must not create a local
+  ledger, event journal, or competing state store.
 - Production deployment and persistent multi-process operation.
 
-The HTTP and host-handoff tests construct synthetic transactions and exercise the AZVM route and adapter boundary.
-They are not evidence of live blockchain connectivity. ZeroChain remains
-responsible for validating incoming transactions and signing/broadcasting
-outgoing ones; the missing host adapter must connect those responsibilities
-to this API without moving chain validation or wallet custody into AZVM.
+The host pipeline tests use mocked RPC/ZMQ responses and synthetic
+transactions. They prove the composition and validation boundaries, not live
+blockchain connectivity. ZeroChain remains responsible for incoming
+transaction validation and outgoing wallet custody/signing/broadcast.
 
 ## CI interpretation
 
