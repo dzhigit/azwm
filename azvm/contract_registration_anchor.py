@@ -337,7 +337,7 @@ class ContractRegistrationAnchorVerifier:
 
             # Count structurally valid registrations before signer authorization:
             # a second REGISTER marker is a duplicate even if its inputs are bad.
-            if len(valid_registrations) > 1:
+            if len(valid_registrations) >= 1:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_not_unique"
                 )
