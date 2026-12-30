@@ -98,7 +98,7 @@ class Reader:
 def test_rebuilds_all_contract_operations_in_chain_order_without_persisting():
     reader = Reader([
         make_block(10, make_tx("a", 1, "REGISTER"), make_tx("b", None)),
-        make_block(11, make_tx("c", 2, "MINT"), make_tx("d", 3, "PAYOUT")),
+        make_block(11, make_tx("c", 2, "CALL"), make_tx("d", 3, "PAYOUT")),
     ])
     history = ContractTransactionHistoryReader(
         reader, min_confirmations=3
@@ -112,7 +112,7 @@ def test_rebuilds_all_contract_operations_in_chain_order_without_persisting():
     assert [
         (item.transaction.operation, item.transaction.sequence)
         for item in history
-    ] == [("REGISTER", 1), ("MINT", 2), ("PAYOUT", 3)]
+    ] == [("REGISTER", 1), ("CALL", 2), ("PAYOUT", 3)]
     assert [
         (item.block_height, item.transaction_index) for item in history
     ] == [(10, 0), (11, 0), (11, 1)]
