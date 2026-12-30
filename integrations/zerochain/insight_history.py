@@ -118,15 +118,15 @@ class InsightCanonicalContractHistoryProvider:
                 or not isinstance(items, list)
             ):
                 raise ZeroChainHistoryError("zerochain_history_page_invalid")
-            expected_to = min(end, page_total)
-            if page_from != start or page_to != expected_to or len(items) != expected_to - start:
-                raise ZeroChainHistoryError("zerochain_history_page_bounds_invalid")
             if total is None:
                 total = page_total
                 if total > self.max_transactions_per_contract:
                     raise ZeroChainHistoryError("zerochain_history_limit_exceeded")
             elif page_total != total:
                 raise ZeroChainHistoryError("zerochain_history_changed_during_read")
+            expected_to = min(end, total)
+            if page_from != start or page_to != expected_to or len(items) != expected_to - start:
+                raise ZeroChainHistoryError("zerochain_history_page_bounds_invalid")
             if not items and start < total:
                 raise ZeroChainHistoryError("zerochain_history_page_incomplete")
 
