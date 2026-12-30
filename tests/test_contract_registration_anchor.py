@@ -11,6 +11,7 @@ from azvm.contract_event_router import ContractEventCandidate
 from azvm.contract_registration_anchor import (
     ContractRegistrationAnchorError,
     ContractRegistrationAnchorVerifier,
+    build_register_op_return_script,
 )
 from azvm.contract_signer_policy import ContractSignerPolicyRegistry
 from azvm.insight_deltas_reader import (
@@ -317,3 +318,51 @@ def test_rejects_spent_index_snapshot_with_lower_confirmations(tmp_path):
         match="contract_registration_spent_index_block_mismatch",
     ):
         verifier(_event_candidate(), policy)
+
+
+
+def test_register_script_builder_round_trips_and_respects_80_byte_limit(tmp_path):
+    verifier, policy = setup(tmp_path)
+    script = bytes.fromhex(build_register_op_return_script(policy))
+
+    assert len(script) <= 80
+    output = ScannedOutput(
+        output_index=1,
+        amount_units=0,
+        script_hex=script.hex(),
+        address=None,
+    )
+    assert output.contract_metadata == {
+        "operation": "REGISTER",
+        "contract_id": CONTRACT,
+        "protocol_version": 1,
+        "sequence": 1,
+        "policy_hash": policy["policy_hash"],
+    }
+
+
+def test_register_script_builder_rejects_policy_that_cannot_fit(tmp_path):
+    registry = ContractSignerPolicyRegistry(tmp_path / "oversized.jsonl")
+    policy = registry.register(
+        contract_id="A" * 32,
+        chain="ZeroChain",
+        network="testnet",
+        authorized_signer_addresses=(SIGNER,),
+    )["policy"]
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_op_return_too_large",
+    ):
+        build_register_op_return_script(policy)
+
+
+def test_register_script_builder_rejects_tampered_policy_document(tmp_path):
+    _, policy = setup(tmp_path)
+    altered = {**policy, "authorized_signer_addresses": ["attacker"]}
+
+    with pytest.raises(
+        ContractRegistrationAnchorError,
+        match="contract_registration_policy_hash_invalid",
+    ):
+        build_register_op_return_script(altered)
