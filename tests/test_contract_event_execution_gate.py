@@ -43,10 +43,22 @@ class FakeVerifier:
 
 
 class FakeHistory:
-    def __init__(self, events, verification_error=None):
+    def __init__(self, events, verification_error=None, tip_sequence=None):
         self.events = tuple(events)
         self.verifier = FakeVerifier(verification_error)
         self.calls = []
+        self.tip_sequence = list(tip_sequence or [])
+        self.tip_calls = 0
+        self.default_tip = (
+            self.events[-1].candidate.block_height if self.events else 10
+        )
+
+    def confirmed_tip_height(self):
+        index = self.tip_calls
+        self.tip_calls += 1
+        if self.tip_sequence:
+            return self.tip_sequence[min(index, len(self.tip_sequence) - 1)]
+        return self.default_tip
 
     def load(self, **kwargs):
         self.calls.append(kwargs)
@@ -155,4 +167,41 @@ def test_sequence_gap_blocks_effect():
         )
 
     assert calls == []
+    assert history.verifier.calls == []
+
+
+
+def test_tip_change_after_final_verification_blocks_effect():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)], tip_sequence=[10, 10, 11])
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="tip_changed_before_effect"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert len(history.verifier.calls) == 1
+    assert calls == []
+
+
+def test_rejects_stale_end_height_before_scanning():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+
+    with pytest.raises(ContractEventExecutionGateError, match="tip_not_current"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=9,
+            expected_previous_hash="0" * 64,
+            effect=lambda event: calls.append(event),
+        )
+
+    assert history.calls == []
     assert history.verifier.calls == []
