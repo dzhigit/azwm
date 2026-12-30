@@ -52,13 +52,18 @@ class ContractTransactionHistoryReader:
         start_height: int,
         end_height: int,
         expected_previous_hash: str,
+        activation_txid: str,
+        activation_transaction_index: int,
     ) -> tuple[LocatedContractTransaction, ...]:
         """Re-read the complete contract chain slice in canonical order.
 
-        Operation-specific verifiers validate their own sequence domains. The
-        start boundary and parent hash must come from canonical activation.
-        No recent-range shortcut is permitted: missing earlier operations
-        would change truth.
+        Operation-specific verifiers validate their own sequence domains.
+        The start block and parent hash must come from canonical activation;
+        the exact REGISTER txid and transaction index pin the activation
+        position inside that block. Contract-looking transactions before that
+        position are ignored, so copied markers earlier in the activation
+        block cannot enter this contract's history. No recent-range shortcut
+        is permitted: missing earlier operations would change truth.
         """
         if not isinstance(contract_id, str) or not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
             raise ValueError("contract_transaction_contract_id_invalid")
@@ -72,6 +77,15 @@ class ContractTransactionHistoryReader:
             or any(c not in "0123456789abcdefABCDEF" for c in expected_previous_hash)
         ):
             raise ValueError("contract_transaction_parent_hash_invalid")
+        if (
+            not isinstance(activation_txid, str)
+            or len(activation_txid) != 64
+            or any(c not in "0123456789abcdefABCDEF" for c in activation_txid)
+        ):
+            raise ValueError("contract_transaction_activation_txid_invalid")
+        if type(activation_transaction_index) is not int or activation_transaction_index < 0:
+            raise ValueError("contract_transaction_activation_index_invalid")
+
         tip_reader = getattr(self.reader, "get_confirmed_tip_height", None)
         if not callable(tip_reader):
             raise ContractTransactionHistoryError(
@@ -106,6 +120,7 @@ class ContractTransactionHistoryReader:
         located: list[LocatedContractTransaction] = []
         seen_txids: set[str] = set()
         block_hashes: list[tuple[int, str]] = []
+        activation_seen = False
         expected_height = start_height
         expected_parent = expected_previous_hash.lower()
 
@@ -137,6 +152,20 @@ class ContractTransactionHistoryReader:
                         "contract_transaction_history_chain_invalid"
                     )
                 for transaction_index, raw_tx in enumerate(block.transactions):
+                    if block.height == start_height:
+                        if transaction_index < activation_transaction_index:
+                            continue
+                        if transaction_index == activation_transaction_index:
+                            if raw_tx.txid.lower() != activation_txid.lower():
+                                raise ContractTransactionHistoryError(
+                                    "contract_transaction_history_activation_mismatch"
+                                )
+                            activation_position = True
+                        else:
+                            activation_position = False
+                    else:
+                        activation_position = False
+
                     try:
                         parsed = extract_contract_transaction(
                             raw_tx, contract_id=contract_id
@@ -144,7 +173,21 @@ class ContractTransactionHistoryReader:
                     except ValueError as exc:
                         raise ContractTransactionHistoryError(str(exc)) from exc
                     if parsed is None:
+                        if activation_position:
+                            raise ContractTransactionHistoryError(
+                                "contract_transaction_history_activation_marker_missing"
+                            )
                         continue
+                    if activation_position:
+                        if (
+                            parsed.operation != "REGISTER"
+                            or parsed.protocol_version != 1
+                            or parsed.sequence != 1
+                        ):
+                            raise ContractTransactionHistoryError(
+                                "contract_transaction_history_activation_invalid"
+                            )
+                        activation_seen = True
                     if parsed.txid in seen_txids:
                         raise ContractTransactionHistoryError(
                             "contract_transaction_history_duplicate_txid"
@@ -159,6 +202,11 @@ class ContractTransactionHistoryReader:
                 block_hashes.append((block.height, block.block_hash))
                 expected_height += 1
                 expected_parent = block.block_hash
+
+        if not activation_seen:
+            raise ContractTransactionHistoryError(
+                "contract_transaction_history_activation_not_found"
+            )
 
         # A later chunk can be read after an earlier chunk has been reorganized.
         # Re-check every height against the active chain after the full replay.
