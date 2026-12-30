@@ -102,3 +102,15 @@ def test_recovery_rejects_truncated_journal(tmp_path):
     path.write_text('{"contract_id":"truncated"', encoding="utf-8")
     with pytest.raises(RuntimeError, match="contract_signer_policy_truncated:1"):
         ContractSignerPolicyRegistry(path)
+
+
+def test_recovery_rejects_boolean_schema_version(tmp_path):
+    path = tmp_path / "policies.jsonl"
+    registry = ContractSignerPolicyRegistry(path)
+    register(registry)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["schema_version"] = True
+    path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="contract_signer_policy_invalid:1"):
+        ContractSignerPolicyRegistry(path)
