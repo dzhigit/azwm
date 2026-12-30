@@ -64,6 +64,12 @@ fly deploy --config fly.azvm.toml
 
 If the Fly app already exists, skip `fly apps create`.
 
+Before enabling the service, configure `AZVM_ADMIN_TOKEN` and
+`AZVM_HOST_TOKEN` through the Fly secret manager, and attach a persistent
+volume at `/data`. The address registry, lifecycle journal, and contract
+sources are configured under that mount. No production deployment or secret
+mutation is performed by this work.
+
 ## Layout
 
 - `azvm/app.py` — FastAPI service and Lua execution wrapper.
