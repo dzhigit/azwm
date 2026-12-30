@@ -366,6 +366,15 @@ def require_admin(authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
+def require_host(authorization: str | None) -> None:
+    expected = os.environ.get("AZVM_HOST_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=503, detail="zerochain_host_not_configured")
+    supplied = authorization or ""
+    if not supplied.startswith("Bearer ") or not hmac.compare_digest(supplied[7:], expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
 def lifecycle_http_error(exc: ContractLifecycleError) -> HTTPException:
     code = str(exc)
     if code == "contract_version_not_found":
@@ -523,8 +532,12 @@ def register_contract_address(
 
 
 @app.post("/transactions/incoming")
-def process_incoming_transaction(request: IncomingTransactionRequest):
-    """Receive a transaction already delivered by the ZeroChain host adapter."""
+def process_incoming_transaction(
+    request: IncomingTransactionRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Receive a transaction already delivered by the authenticated ZeroChain host adapter."""
+    require_host(authorization)
     try:
         transaction = ScannedTransaction(
             txid=request.txid,
