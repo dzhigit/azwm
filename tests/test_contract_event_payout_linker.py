@@ -1,8 +1,11 @@
 import pytest
 
-from azvm.chain_scan import ScannedInput, ScannedOutput, ScannedTransaction
+from azvm.chain_scan import ScannedBlock, ScannedInput, ScannedOutput, ScannedTransaction
 from azvm.contract_transaction import extract_contract_transaction
-from azvm.contract_transaction_history import LocatedContractTransaction
+from azvm.contract_transaction_history import (
+    ContractTransactionHistoryReader,
+    LocatedContractTransaction,
+)
 from azvm.contract_event_payout_linker import (
     ContractEventPayoutLinkError,
     link_contract_events_to_payouts,
@@ -33,6 +36,46 @@ def located(tx_char, operation, sequence, *, version=1, height=10, index=0):
         transaction_index=index,
         transaction=parsed,
     )
+
+
+
+def test_links_transactions_rebuilt_by_the_canonical_history_reader():
+    event = located("a", "EVENT", 7, height=10, index=0)
+    payout = located("b", "PAYOUT", 7, height=10, index=1)
+    raw_transactions = tuple(
+        ScannedTransaction(
+            item.transaction.txid,
+            (ScannedInput("ff" * 32, 0, False),),
+            item.transaction.outputs,
+        )
+        for item in (event, payout)
+    )
+    block = ScannedBlock(
+        block_hash="11" * 32,
+        height=10,
+        confirmations=5,
+        previous_block_hash="00" * 32,
+        transactions=raw_transactions,
+    )
+
+    class Reader:
+        def get_blocks(self, start, end, *, min_confirmations, expected_previous_hash):
+            assert (start, end) == (10, 10)
+            assert min_confirmations == 2
+            assert expected_previous_hash == "00" * 32
+            return (block,)
+
+    history = ContractTransactionHistoryReader(Reader()).load(
+        contract_id=CONTRACT,
+        start_height=10,
+        end_height=10,
+        expected_previous_hash="00" * 32,
+    )
+
+    pairs = link_contract_events_to_payouts(history)
+
+    assert [(pair.sequence, pair.event.transaction.txid, pair.payout.transaction.txid)
+            for pair in pairs] == [(7, "a" * 64, "b" * 64)]
 
 
 def test_links_event_and_payout_by_contract_version_and_sequence():
