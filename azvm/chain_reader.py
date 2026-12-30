@@ -24,12 +24,7 @@ class ZeroChainBlockReadError(RuntimeError):
 
 
 class ZeroChainBlockReader:
-    """Fetch and parse one verbose block through an injected RPC callable.
-
-    The callable contract is rpc_call(method, params) -> decoded JSON result.
-    It should implement authenticated transport, bounded timeouts, and
-    response/error handling. No endpoint or credentials are stored here.
-    """
+    """Fetch and parse verbose blocks through an injected RPC callable."""
 
     def __init__(self, rpc_call: RpcCall, *, max_blocks: int = 1_000):
         if not callable(rpc_call):
@@ -39,6 +34,18 @@ class ZeroChainBlockReader:
         self._rpc_call = rpc_call
         self.max_blocks = max_blocks
 
+    def get_confirmed_tip_height(self, *, min_confirmations: int = 1) -> int:
+        """Return the highest height that currently meets the confirmation floor."""
+        if type(min_confirmations) is not int or min_confirmations < 1:
+            raise ValueError("zerochain_min_confirmations_invalid")
+        tip_height = self._rpc_call("getblockcount", [])
+        if type(tip_height) is not int or tip_height < 0:
+            raise ZeroChainBlockReadError("zerochain_chain_tip_height_invalid")
+        confirmed_height = tip_height - min_confirmations + 1
+        if confirmed_height < 0:
+            raise ZeroChainBlockReadError("zerochain_confirmed_tip_unavailable")
+        return confirmed_height
+
     def get_block(
         self,
         height: int,
@@ -47,17 +54,13 @@ class ZeroChainBlockReader:
     ) -> ScannedBlock:
         if type(height) is not int or height < 0:
             raise ValueError("zerochain_requested_height_invalid")
-
-        # ZeroChain's getblock supports a height/hash identifier and verbosity 2.
         payload = self._rpc_call("getblock", [height, 2])
         try:
             block = parse_verbose_block(payload)
         except ZeroChainBlockParseError as exc:
             raise ZeroChainBlockReadError(str(exc)) from exc
-
         if block.height != height:
             raise ZeroChainBlockReadError("zerochain_block_height_mismatch")
-
         if expected_hash is not None:
             if (
                 not isinstance(expected_hash, str)
@@ -65,10 +68,8 @@ class ZeroChainBlockReader:
                 or any(char not in "0123456789abcdefABCDEF" for char in expected_hash)
             ):
                 raise ValueError("zerochain_expected_hash_invalid")
-            normalized = expected_hash.lower()
-            if block.block_hash != normalized:
+            if block.block_hash != expected_hash.lower():
                 raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
-
         return block
 
     def get_block_by_hash(
@@ -77,7 +78,7 @@ class ZeroChainBlockReader:
         *,
         min_confirmations: int = 1,
     ) -> ScannedBlock:
-        """Fetch a ZMQ-announced block and prove it is on the active chain."""
+        """Fetch a block and prove it is on the active chain."""
         if (
             not isinstance(block_hash, str)
             or len(block_hash) != 64
@@ -86,21 +87,16 @@ class ZeroChainBlockReader:
             raise ValueError("zerochain_requested_block_hash_invalid")
         if type(min_confirmations) is not int or min_confirmations < 1:
             raise ValueError("zerochain_min_confirmations_invalid")
-
         requested_hash = block_hash.lower()
         payload = self._rpc_call("getblock", [requested_hash, 2])
         try:
             block = parse_verbose_block(payload)
         except ZeroChainBlockParseError as exc:
             raise ZeroChainBlockReadError(str(exc)) from exc
-
         if block.block_hash != requested_hash:
             raise ZeroChainBlockReadError("zerochain_block_hash_mismatch")
         if block.confirmations < min_confirmations:
-            raise ZeroChainBlockReadError(
-                "zerochain_block_confirmations_insufficient"
-            )
-
+            raise ZeroChainBlockReadError("zerochain_block_confirmations_insufficient")
         canonical_hash = self._rpc_call("getblockhash", [block.height])
         if (
             not isinstance(canonical_hash, str)
@@ -120,11 +116,7 @@ class ZeroChainBlockReader:
         min_confirmations: int = 1,
         expected_previous_hash: str | None = None,
     ) -> tuple[ScannedBlock, ...]:
-        """Read a bounded canonical block range in chain order.
-
-        Results live only in the caller's working memory. This method does not
-        persist a cursor, transaction history, or participant state.
-        """
+        """Read a bounded canonical block range in chain order."""
         if (
             type(start_height) is not int
             or type(end_height) is not int
@@ -148,9 +140,7 @@ class ZeroChainBlockReader:
         for height in range(start_height, end_height + 1):
             block = self.get_block(height)
             if block.confirmations < min_confirmations:
-                raise ZeroChainBlockReadError(
-                    "zerochain_block_confirmations_insufficient"
-                )
+                raise ZeroChainBlockReadError("zerochain_block_confirmations_insufficient")
             expected_parent = (
                 previous.block_hash if previous is not None else
                 expected_previous_hash.lower() if expected_previous_hash is not None else None
@@ -161,8 +151,6 @@ class ZeroChainBlockReader:
             previous = block
 
         # Re-check every height after the complete range has been read.
-        # This catches a reorg that happened while the batch was being fetched;
-        # parent-link continuity alone cannot prove the range is still canonical.
         for block in blocks:
             canonical_hash = self._rpc_call("getblockhash", [block.height])
             if (
@@ -170,10 +158,7 @@ class ZeroChainBlockReader:
                 or len(canonical_hash) != 64
                 or any(char not in "0123456789abcdefABCDEF" for char in canonical_hash)
             ):
-                raise ZeroChainBlockReadError(
-                    "zerochain_canonical_block_hash_invalid"
-                )
+                raise ZeroChainBlockReadError("zerochain_canonical_block_hash_invalid")
             if canonical_hash.lower() != block.block_hash:
                 raise ZeroChainBlockReadError("zerochain_block_not_canonical")
-
         return tuple(blocks)
