@@ -8,6 +8,7 @@ trigger or select execution.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from .chain_scan import ScannedTransaction
 from .registry import ContractAddressRegistry
@@ -28,6 +29,7 @@ class IncomingContractTransaction:
     amount_units: int
     transaction: ScannedTransaction
     sequence: int | None = None
+    contract_context: dict[str, Any] | None = None
 
     @property
     def event_id(self) -> str:
@@ -60,14 +62,28 @@ class ContractTransactionIngress:
         self.network = network
 
     def route(
-        self, transaction: ScannedTransaction, *, sequence: int | None = None
+        self,
+        transaction: ScannedTransaction,
+        *,
+        sequence: int | None = None,
+        contract_context_by_id: dict[str, dict[str, Any]] | None = None,
     ) -> tuple[IncomingContractTransaction, ...]:
         if not isinstance(transaction, ScannedTransaction):
             raise ContractIngressError("contract_ingress_transaction_required")
         if sequence is not None and (type(sequence) is not int or sequence < 1):
             raise ContractIngressError("contract_ingress_sequence_invalid")
+        if contract_context_by_id is None:
+            contract_context_by_id = {}
+        if (
+            not isinstance(contract_context_by_id, dict)
+            or any(
+                not isinstance(contract_id, str) or not isinstance(context, dict)
+                for contract_id, context in contract_context_by_id.items()
+            )
+        ):
+            raise ContractIngressError("contract_ingress_context_invalid")
 
-        deliveries: list[IncomingContractTransaction] = []
+        deliveries: list[IncomingContractTransaction] =
         for output in transaction.outputs:
             if output.address is None:
                 continue
@@ -91,6 +107,9 @@ class ContractTransactionIngress:
                     amount_units=output.amount_units,
                     transaction=transaction,
                     sequence=sequence,
+                    contract_context=dict(
+                        contract_context_by_id.get(registration["contract_id"], {})
+                    ),
                 )
             )
 
