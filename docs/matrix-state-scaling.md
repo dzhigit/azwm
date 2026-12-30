@@ -1,64 +1,73 @@
-# AZVM matrix state scaling: FIFO projection and bounded execution
+# AZVM contract transaction chain: source of truth
 
-Status: engineering finding and design boundary; no runtime behavior, matrix economics, or ZeroChain wire format changed.
+Status: architectural correction. This document supersedes the earlier proposal to introduce a matrix state provider, FIFO projection, state commitment, or a local/indexed participant ledger.
 
-## Finding
+## Core rule
 
-The current `contracts/matrix_139.lua` consumes two complete historical structures on every Mint:
+Every contract has its own logical transaction chain inside ZeroChain: the canonical ZeroChain transactions that belong to that contract, identified and validated under the contract protocol.
 
-- `state.matrix_queue`: the full active FIFO queue;
-- `state.completed_addresses`: every permanently retired address.
+That contract-specific transaction sequence is the only source of truth for the contract. The contract does not maintain its own accounting system, ledger, event journal, participant database, payout history, permanent tombstone registry, or authoritative cursor.
 
-It copies and validates the entire queue, checks every address against the retired registry, processes at most four FIFO positions, then returns the complete updated queue and retired-address map.
+AZVM is an executor, not an accounting database. For each new candidate transaction, it reads the relevant canonical transactions belonging to that contract, interprets the facts they record, applies the contract's rules, and decides whether the next transaction is valid.
 
-The current Python state validator also has fixed limits (`MAX_STATE_ITEMS = 2000`, `MAX_STATE_DEPTH = 16`). The existing `tests/test_matrix_139_scenarios.py::test_matrix_139_large_participant_queue_fails_closed_at_state_limit` deliberately grows the queue until the state limit is reached and asserts that execution rejects the next Mint without a partial commit. The test establishes that the current representation has a finite participant-capacity ceiling; it does not establish a production-safe maximum.
+## Transaction-driven operation
 
-The retired-address map is independently unbounded: each participant who completes 40 payouts adds a permanent tombstone. The participant's 40-payment cap does not cap the total number of participants or the lifetime size of this registry.
+1. Locate transactions associated with the registered contract.
+2. Validate their canonical-chain inclusion and the contract protocol fields: contract ID, operation, version, sequence, outputs, and sender authority where required.
+3. Interpret confirmed transactions as facts. For the 1-3-9 matrix, actual confirmed payout outputs are the evidence that a participant received a payment; a proposed payout or an AZVM response is not evidence of payment.
+4. Derive the contract's current logical state from those facts by applying the contract's deterministic rules in transaction order.
+5. Apply those rules to the next candidate transaction.
+6. If valid, construct the next transaction with the contract's own metadata: operation marker, sequence/trigger/flags and any protocol-defined data.
+7. Once confirmed on ZeroChain, that transaction becomes part of the contract's transaction chain and can be interpreted on the next execution.
 
-## Consequences
+The chain records what happened. The contract rules interpret those records and constrain what may happen next. AZVM does not separately record the result as its own accounting entry.
 
-1. Raising `MAX_STATE_ITEMS` only moves the failure boundary. It does not remove the O(N) copy, validation, serialization, and Lua input cost per Mint.
-2. Increasing queue capacity also increases the cost of every later Mint, including Mints that pay only the first few FIFO entries.
-3. Dropping old completed addresses is unsafe: a retired participant could be enrolled again.
-4. Keeping the entire state in a local AZVM journal is not a valid scaling fix. ZeroChain remains the sole source of truth.
-5. The current Lua contract is a deterministic test implementation, not a scalable chain-backed matrix processor.
+## Metadata is navigation and protocol, not a second ledger
 
-## Required scalable execution shape
+The agreed marker family is:
 
-A future chain-derived state provider should expose bounded reads for one Mint:
+`ALTYN:CONTRACT:<OPERATION>:<CONTRACT_ID>:<VERSION>:<SEQUENCE>`
 
-- canonical matrix checkpoint: contract ID, sequence, block height/hash, state commitment, and sync/reorg status;
-- FIFO head page: only the next eligible positions needed for this Mint (currently at most four, respecting the 135-unit budget and stop-at-first-unaffordable rule);
-- membership/retirement lookup for the incoming participant address;
-- a proof or independently verifiable binding of those bounded results to the checkpoint.
+Operations include `DEPLOY`, `UPDATE`, `CALL`, `EVENT`, `PAYOUT`, `STATE`, `CLOSE`, `REGISTER`, `VERIFY`, and `REVOKE`.
 
-The transition should consume those bounded inputs and emit a deterministic delta: expected FIFO head advances, updated progress for paid participants, optional new tail enrollment, retirement changes, exact expected payouts, and the next state commitment.
+The contract may put flags, triggers, operation identifiers, and compact protocol data into its own transactions. These fields help identify and interpret contract activity. A marker alone is not proof of contract ownership, authorization, successful payment, or canonical confirmation. The transaction, its exact outputs, chain inclusion, and required authority checks must be validated.
 
-The provider/index may cache data for performance, but it must be rebuildable from canonical ZeroChain history and must fail closed when stale, incomplete, inconsistent, or reorging. AZVM must not silently fall back to `FileStateStore` as authority.
+An explorer may index and display arbitrary matching markers, including unrelated or spam-like transactions. Display or indexing does not make a transaction part of a contract's chain and does not cause execution.
 
-## Unresolved protocol requirements
+## What AZVM may keep
 
-This is not yet an implementation specification. Before coding the provider, establish:
+- Temporary data needed while processing the current candidate.
+- Reusable code and immutable contract configuration.
+- Optional disposable caches or indexes that can be reconstructed from ZeroChain and are never authoritative.
 
-- how ZeroChain transactions unambiguously identify a matrix Mint and its sequence;
-- how the previous and next matrix state commitments are bound to canonical transactions;
-- how an ordered FIFO page and address membership/retirement result are proven against that commitment;
-- how a transition's actual transparent outputs are matched to each expected recipient and integer amount;
-- how the projection rolls back and replays on reorg;
-- whether the required data can be validated using deployed ZeroChain RPC/index capabilities, or requires a node-side protocol/index extension.
+What AZVM must not keep as truth:
 
-An ordinary OP_RETURN label, explorer search result, or unverified database row is not a proof of matrix state.
+- A local matrix queue or completed-address registry.
+- A cumulative payout/accounting journal.
+- A locally authoritative event history or sequence cursor.
+- A snapshot that can override the canonical transaction chain after restart or reorganization.
 
-## Acceptance criteria before replacing the current representation
+After restart, AZVM derives the contract's state again from its ZeroChain transaction chain. A cache miss, stale index, incomplete scan, ambiguous transaction, or reorganization must not be silently treated as valid state.
 
-1. A test with a large active queue processes one Mint using bounded queue data rather than loading the whole queue into AZVM.
-2. A retired participant cannot re-enter even when the full tombstone registry is not loaded into AZVM.
-3. FIFO order and stop-at-first-unaffordable behavior are identical to the current contract.
-4. Each participant receives exactly the existing 1, 3, 9, 27 payout progression and retires after payout 40.
-5. A stale checkpoint, missing page, invalid membership proof, changed block hash, or reorg prevents execution.
-6. Rebuilding the projection from canonical chain data reproduces the same state commitment.
-7. No local AZVM journal is treated as the authoritative state after restart.
+## 1-3-9 matrix implications
 
-## Scope guard
+The current `contracts/matrix_139.lua` file is a deterministic first-pass test contract. It accepts `state.matrix_queue`, `state.completed_addresses`, and cumulative counters as input and returns updated copies. That shape is a test harness convenience; it is not the production persistence architecture and must not be promoted into a local AZVM ledger or a separate state-provider database.
 
-Do not change the current Mint amount, referrer allocation, 135-unit matrix budget, level payout amounts, FIFO policy, or 40-payment retirement rule as part of this work. Do not broadcast or approve real payouts.
+The existing economic rules remain unchanged:
+
+- Mint: 150 units.
+- Referrer allocation: 15 units.
+- Matrix budget: up to 135 units.
+- FIFO order.
+- Payout levels: 1 × 5, 3 × 10, 9 × 15, 27 × 35.
+- Permanent retirement after 40 confirmed payouts.
+
+For a production chain-driven implementation, participant progress is interpreted from the contract's confirmed transaction sequence and actual payout outputs. Retirement is derived from the 40th confirmed payout, not from a local tombstone map. FIFO position and eligibility must likewise be derivable from the contract's confirmed transaction protocol.
+
+## Engineering boundary
+
+Do not introduce a `MatrixStateProvider`, local participant projection, state commitment scheme, snapshot journal, or permanent local cursor as a substitute for the contract's ZeroChain transaction chain.
+
+Before implementing the production matrix interpreter, specify the exact transaction semantics needed to reconstruct FIFO enrollment/order, participant payout progress, referrer allocation, and retirement from the contract's own confirmed transactions. Then implement a read-only chain interpreter and tests against transaction fixtures, including restart/replay and reorganization cases.
+
+Do not invent additional on-chain fields or a new commitment protocol before establishing that the existing contract transaction protocol requires them. Do not change the 1-3-9 economics or broadcast/approve real payouts as part of this work.
