@@ -29,6 +29,34 @@ def block_payload(height=12345, block_hash=BLOCK_HASH):
     }
 
 
+def test_reader_returns_canonical_hash_for_height():
+    calls = []
+
+    def rpc_call(method, params):
+        calls.append((method, params))
+        return BLOCK_HASH
+
+    reader = ZeroChainBlockReader(rpc_call)
+    assert reader.get_canonical_block_hash(12345) == BLOCK_HASH
+    assert calls == [("getblockhash", [12345])]
+
+
+@pytest.mark.parametrize("height", [-1, True, 1.5, "123"])
+def test_reader_rejects_invalid_canonical_hash_height(height):
+    reader = ZeroChainBlockReader(lambda method, params: BLOCK_HASH)
+    with pytest.raises(ValueError, match="zerochain_requested_height_invalid"):
+        reader.get_canonical_block_hash(height)
+
+
+def test_reader_rejects_invalid_canonical_hash_response():
+    reader = ZeroChainBlockReader(lambda method, params: "not-a-hash")
+    with pytest.raises(
+        ZeroChainBlockReadError,
+        match="zerochain_canonical_block_hash_invalid",
+    ):
+        reader.get_canonical_block_hash(12345)
+
+
 def test_reader_calls_getblock_with_height_and_verbosity_two():
     calls = []
 
