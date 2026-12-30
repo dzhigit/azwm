@@ -4,9 +4,25 @@ Experimental Lua execution runtime for AltynZ contracts.
 
 ## Status
 
-Prototype only. This service executes isolated Lua snippets and returns JSON results. It has no wallet keys and no direct blockchain integration. Do not use it to execute untrusted production contracts or authorize real asset transfers before an independent security review.
+Experimental runtime. The current address-first contract path accepts an incoming
+transaction already delivered by a ZeroChain host adapter, resolves the contract
+by its registered output address, executes its ACTIVE Lua version, and returns
+an unsigned transaction request with an `ALTYN:CONTRACT` OP_RETURN marker.
+
+The ZeroChain host adapter itself is not yet implemented here: this repository
+does not currently watch the chain, receive node notifications, sign, submit,
+or broadcast the prepared transaction. Those responsibilities remain with
+ZeroChain and its adapter. Do not treat the HTTP route or its synthetic tests as
+proof of live blockchain connectivity or production payment authorization.
 
 ## API
+
+- `POST /contracts/address` — register a contract's ZeroChain address.
+- `POST /transactions/incoming` — accept a transaction already delivered by
+  the host adapter and return one prepared transaction request per registered
+  contract output. The incoming OP_RETURN marker is not used to select a
+  contract.
+- `GET /health` — service health.
 
 - `GET /health` — service health.
 - `POST /execute` — disabled by default; available only for isolated
