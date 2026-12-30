@@ -10,6 +10,7 @@ cursor, ledger, or payout is persisted by this module.
 """
 from __future__ import annotations
 
+import inspect
 from typing import Callable, TypeVar
 
 from .contract_event_history import ContractEventHistoryProvider, ContractEventHistoryError
@@ -64,6 +65,10 @@ class ContractEventExecutionGate:
             raise ContractEventExecutionGateError("contract_event_candidate_required")
         if not callable(effect):
             raise ContractEventExecutionGateError("contract_event_effect_required")
+        if inspect.iscoroutinefunction(effect) or inspect.iscoroutinefunction(
+            getattr(effect, "__call__", None)
+        ):
+            raise ContractEventExecutionGateError("contract_event_effect_must_be_synchronous")
 
         try:
             if self.history.confirmed_tip_height() != end_height:
