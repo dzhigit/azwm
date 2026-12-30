@@ -107,9 +107,20 @@ class InsightCanonicalContractHistoryProvider:
             end = start + self.page_size
             page = self._fetch_page(address, start, end)
             page_total = page.get("totalItems")
+            page_from = page.get("from")
+            page_to = page.get("to")
             items = page.get("items")
-            if type(page_total) is not int or page_total < 0 or not isinstance(items, list):
+            if (
+                type(page_total) is not int
+                or page_total < 0
+                or type(page_from) is not int
+                or type(page_to) is not int
+                or not isinstance(items, list)
+            ):
                 raise ZeroChainHistoryError("zerochain_history_page_invalid")
+            expected_to = min(end, page_total)
+            if page_from != start or page_to != expected_to or len(items) != expected_to - start:
+                raise ZeroChainHistoryError("zerochain_history_page_bounds_invalid")
             if total is None:
                 total = page_total
                 if total > self.max_transactions_per_contract:
