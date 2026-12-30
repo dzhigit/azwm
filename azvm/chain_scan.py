@@ -123,16 +123,28 @@ class ScannedOutput:
         payload = self.op_return_payload
         if payload is None or not payload.startswith(_CONTRACT_MARKER):
             return None
-        fields = payload[len(_CONTRACT_MARKER):].split(b":")
-        if len(fields) not in (4, 5):
+        fields = payload[len(_CONTRACT_MARKER):].split(b":", 3)
+        if len(fields) != 4:
             return None
-        operation, contract_id, version, sequence = fields[:4]
+        operation, contract_id, version, sequence_and_extension = fields
         if not _OPERATION_TOKEN.fullmatch(operation):
             return None
         if not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
             return None
         if not _PROTOCOL_VERSION_TOKEN.fullmatch(version) or int(version) < 1:
             return None
+
+        policy_hash_bytes = None
+        if operation == b"REGISTER":
+            if b":" not in sequence_and_extension:
+                return None
+            sequence, policy_hash_bytes = sequence_and_extension.split(b":", 1)
+            if len(policy_hash_bytes) != 32:
+                return None
+        else:
+            if b":" in sequence_and_extension:
+                return None
+            sequence = sequence_and_extension
         if not _SEQUENCE_TOKEN.fullmatch(sequence):
             return None
 
@@ -142,17 +154,9 @@ class ScannedOutput:
             "protocol_version": int(version),
             "sequence": int(sequence),
         }
-        # REGISTER may append exactly one raw 32-byte SHA-256 policy digest.
-        # Keeping the digest binary makes the complete envelope fit ZeroChain's
-        # 80-byte standard OP_RETURN payload policy for short contract IDs.
-        if len(fields) == 5:
-            if operation != b"REGISTER" or len(fields[4]) != 32:
-                return None
-            metadata["policy_hash"] = fields[4].hex()
-        elif operation == b"REGISTER":
-            # A REGISTER marker without a policy commitment is not a valid
-            # signer-policy registration envelope.
-            return None
+        # Split only the ASCII header: the raw digest may itself contain 0x3a.
+        if policy_hash_bytes is not None:
+            metadata["policy_hash"] = policy_hash_bytes.hex()
         return metadata
 
     @property
