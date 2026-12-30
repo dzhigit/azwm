@@ -462,3 +462,25 @@ def test_incoming_route_rejects_unauthenticated_host_delivery():
     )
     assert response.status_code == 401
     assert response.json()["detail"] == "unauthorized"
+
+
+
+def test_incoming_route_fails_closed_when_host_token_is_not_configured(monkeypatch):
+    monkeypatch.delenv("AZVM_HOST_TOKEN")
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        headers=HOST_HEADERS,
+        json={
+            "txid": "8" * 64,
+            "sequence": 1,
+            "inputs": [],
+            "outputs": [{
+                "output_index": 0,
+                "amount_units": 150,
+                "script_hex": "76a914" + "11" * 20 + "88ac",
+                "address": "Zcontract",
+            }],
+        },
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "zerochain_host_not_configured"
