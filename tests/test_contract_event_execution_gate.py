@@ -205,3 +205,26 @@ def test_rejects_stale_end_height_before_scanning():
 
     assert history.calls == []
     assert history.verifier.calls == []
+
+
+
+def test_rejects_async_effect_before_chain_reads():
+    item = candidate(1, "a")
+    history = FakeHistory([verified(item)])
+    calls = []
+
+    async def effect(event):
+        calls.append(event)
+
+    with pytest.raises(ContractEventExecutionGateError, match="effect_must_be_synchronous"):
+        ContractEventExecutionGate(history).run_if_authorized(
+            item,
+            start_height=10,
+            end_height=10,
+            expected_previous_hash="0" * 64,
+            effect=effect,
+        )
+
+    assert history.tip_calls == 0
+    assert history.calls == []
+    assert calls == []
