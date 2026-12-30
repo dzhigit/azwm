@@ -43,7 +43,9 @@ When both execution slots are occupied, the API responds with HTTP 503 and a
 
 This is an experimental sandbox, not a security-audited environment. Do not
 execute untrusted production contracts or authorize real asset transfers yet.
-The runtime has no wallet keys and no direct blockchain integration.
+The runtime has no wallet keys and does not connect to a ZeroChain node. Its
+address-first HTTP route only accepts transactions already delivered by a
+trusted host adapter; a live adapter is not implemented yet.
 
 ## Deploy to a separate Fly app
 
@@ -77,12 +79,12 @@ funds.
 **Important: this endpoint is manual/admin event injection, not a blockchain
 payment webhook.** It trusts the authenticated administrator's event payload
 and does not call the ZeroChain adapter. Do not treat a successful call as
-proof that a Mint or deposit exists on-chain. The read-only
-`ZeroChainInsightAdapter` and internal `IncomingEventProcessor` provide
-building blocks for verified events, but there is currently no public or
-internal HTTP ingestion route wiring them together, and no address-registration
-API or live chain watcher. Real incoming-payment processing is not yet
-operational.
+proof that a Mint or deposit exists on-chain. The read-only `ZeroChainInsightAdapter` and internal `IncomingEventProcessor`
+are legacy building blocks and are not called by the address-first route.
+`POST /contracts/address` and `POST /transactions/incoming` now provide the
+AZVM-side registration and execution API, but no live ZeroChain watcher or
+host adapter currently delivers transactions to it. Real incoming-payment
+processing is therefore not yet operational end to end.
 
 Contract source upload, registration and status transitions are currently
 admin-driven. There is no GitHub Actions webhook/runner integration or
@@ -149,7 +151,9 @@ integration.
 
 ## Initial Matrix Engine
 
-The internal `azvm.matrix` module introduces the first event-processing slice:
+The legacy internal `azvm.matrix` module provides a separate event-processing
+slice for the older admin-injected Matrix flow. It is not used by the new
+address-first `/transactions/incoming` route:
 
 1. A trusted adapter supplies an already-verified event and a stable event ID.
 2. The Lua contract receives the event, event ID, and a state snapshot.
@@ -213,9 +217,11 @@ journal records remain readable.
 This is still not production authorization for real transfers. The current
 adapter queries one Insight service only; before payouts, the same transaction
 and canonical block must also be checked against a second independently
-operated ZeroChain full node or direct node RPC. There is no public
-event-ingestion endpoint, authenticated adapter boundary, signing, or fund
-transfer. See `docs/zerochain-transaction-verification.md`.
+operated ZeroChain full node or direct node RPC. The `/transactions/incoming` endpoint accepts transactions already delivered
+by a host adapter; it does not authenticate a ZeroChain node or independently
+validate chain inclusion. The host adapter is not yet implemented. AZVM still
+does not sign transactions or transfer funds. See
+`docs/zerochain-transaction-verification.md`.
 
 
 ## ALTYN Contract Protocol
