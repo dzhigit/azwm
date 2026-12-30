@@ -77,3 +77,21 @@ This is a prototype sandbox, not a security-audited virtual machine. See [azvm/R
 - Keep infrastructure connector work on its own branch. Do not change AZVM runtime behavior or deploy/reconfigure `altynka-azvm` as part of connector work.
 
 See [infra_mcp/README.md](infra_mcp/README.md) for connector setup and required secrets.
+
+
+## ZeroChain host handoff boundary
+
+A thin host-side handoff module is available at
+`integrations/zerochain/azvm_adapter.py`. The trusted ZeroChain node path
+calls `process_confirmed_transaction` only after the node has accepted and
+confirmed the transaction. The adapter forwards the canonical transaction
+fields and ZeroChain-provided sequence to `POST /transactions/incoming`, then
+passes each `prepared_for_zerochain` request to the host's existing
+`submit_prepared` callback.
+
+The callback is the ZeroChain transaction-construction boundary. It—not AZVM—
+owns transaction funding, signing, submission, and broadcast. The adapter does
+not watch blocks, verify confirmations, parse incoming OP_RETURN metadata, or
+hold keys. A live node event source and concrete ZeroChain submit callback are
+still required; this module is the tested handoff seam, not a live node
+integration.
