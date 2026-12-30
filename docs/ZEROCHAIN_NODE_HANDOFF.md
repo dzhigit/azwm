@@ -68,11 +68,16 @@ the same revision, configuration, wallet availability, or RPC permissions.
   An optional `contract_context_provider` injects per-contract canonical history
   supplied by the trusted host. Tests: `tests/test_zerochain_host_worker.py`.
 - `integrations/zerochain/insight_history.py`: uses the ZeroChain Insight
-  address index only to discover transaction IDs, pages through the complete
-  address result, then fetches each referenced block from the configured Zero
-  node and verifies canonicality and transaction inclusion. It excludes
-  unconfirmed entries and future transactions in the current block. It does
-  not persist history. Tests: `tests/test_zerochain_insight_history.py`.
+  address index only to discover transaction IDs, validates every pagination
+  boundary against `totalItems`, then fetches each referenced block from the
+  configured Zero node and verifies canonicality and transaction inclusion.
+  It proves address relevance from canonical data: a transaction must either
+  pay the registered address or spend an exact outpoint whose canonical
+  predecessor paid that address. This includes outgoing PAYOUTs without
+  trusting Insight's `vin.addr` annotation or requiring `-txindex`. It
+  excludes unconfirmed entries and future transactions in the current block.
+  It does not persist history. Tests:
+  `tests/test_zerochain_insight_history.py`.
 - `integrations/zerochain/host_runtime.py`: composition root that wires the
   ZMQ source, authenticated RPC client, canonical block reader, AZVM adapter,
   worker, and host submission callback. It can build the Insight history
@@ -124,8 +129,13 @@ The ZeroChain Insight API source exposes `GET /addrs/:addrs/txs` with `from`/`to
 
 The Insight address index is a lookup accelerator, not a source of transaction
 contents or canonicality. The provider checks each referenced transaction
-against the active ZeroChain chain through RPC; the configured index must still
-be a complete address-history index. The host also needs a recovery strategy
+against the active ZeroChain chain through RPC; then it builds an ephemeral
+set of canonical contract-address outpoints and uses exact input references to
+recognize outgoing spends. An indexed transaction that neither pays the
+registered address nor spends one of those outpoints is rejected. Pagination
+metadata is checked for gaps or silent short pages. The configured index must
+still be a complete address-history index, because a missing predecessor
+prevents safe proof of a spend. The host also needs a recovery strategy
 for missed ZMQ notifications. ZMQ PUB notifications are wake-up signals, not a
 durable queue; on startup/reconnect, the host must reconcile its own delivery
 checkpoint against the canonical chain. That checkpoint belongs to the
