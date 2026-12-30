@@ -72,14 +72,17 @@ class ApprovedContractTransactionExecutor:
         self.sources = sources
         self.execute_lua = execute_lua
 
-    def execute(self, delivery: IncomingContractTransaction) -> Any:
+    def execute_with_version(
+        self, delivery: IncomingContractTransaction
+    ) -> tuple[str, Any]:
         if not isinstance(delivery, IncomingContractTransaction):
             raise ContractIngressExecutionError(
                 "contract_ingress_delivery_required"
             )
 
-        # Serialize lifecycle changes against selecting and executing the
-        # approved immutable version. No history or contract state is stored.
+        # Keep the exact ACTIVE version paired with its Lua result. The caller
+        # must label the prepared transaction with this version, not re-read
+        # lifecycle state after the guard is released.
         with self.lifecycle.contract_guard(delivery.contract_id):
             active = self.lifecycle.active_version(
                 contract_id=delivery.contract_id
@@ -91,4 +94,10 @@ class ApprovedContractTransactionExecutor:
             except ContractSourceError as exc:
                 raise ContractIngressExecutionError(str(exc)) from exc
 
-            return self.execute_lua(source, transaction_input(delivery))
+            result = self.execute_lua(source, transaction_input(delivery))
+            return active["version"], result
+
+    def execute(self, delivery: IncomingContractTransaction) -> Any:
+        """Compatibility helper returning only the Lua result."""
+        _, result = self.execute_with_version(delivery)
+        return result
