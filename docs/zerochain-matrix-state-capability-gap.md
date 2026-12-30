@@ -59,6 +59,7 @@ The complete transaction-chain reader and EVENT/PAYOUT sequence linker now exist
 - The OP_RETURN envelope explicitly says an `EVENT` and its resulting `PAYOUT` share contract ID, protocol version, and event sequence. The new linker enforces that relation and requires the PAYOUT to follow the EVENT.
 - The `PAYOUT` transaction exposes actual outputs, but the current protocol docs do not define which output is the 15-unit referrer allocation versus a matrix payout. Amount 15 is ambiguous because it is also the level-3 payout amount. Output order/role must not be guessed.
 - The Lua prototype receives `event.participant` and `event.referrer` from caller-supplied input. Those values are not proven by the current on-chain event envelope.
+- The repository currently contains synthetic `ScannedTransaction` test fixtures, not captured raw ZeroChain block/transaction responses for an actual matrix Mint and its PAYOUT. No live testnet transaction layout has been demonstrated.
 
 The current transaction protocol and real fixtures still need to establish exactly how confirmed transactions encode:
 - participant enrollment and referrer identity;
