@@ -81,8 +81,8 @@ class ContractEventSequenceGuard:
             if prior_id is not None and prior_id != event.event_id:
                 raise ContractEventSequenceError("contract_event_chain_history_sequence_conflict")
             prior_sequence = by_event_id.get(event.event_id)
-            if prior_sequence is not None and prior_sequence != event.sequence:
-                raise ContractEventSequenceError("contract_event_chain_history_replay_conflict")
+            if prior_sequence is not None:
+                raise ContractEventSequenceError("contract_event_chain_history_duplicate_event_id")
             by_sequence[event.sequence] = event.event_id
             by_event_id[event.event_id] = event.sequence
 
