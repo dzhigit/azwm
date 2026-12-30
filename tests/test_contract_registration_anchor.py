@@ -464,3 +464,49 @@ def test_rejects_confirmed_tip_change_during_registration_authorization(tmp_path
         match="contract_registration_tip_changed_before_authorization_complete",
     ):
         verifier(_event_candidate(), policy)
+
+
+def test_ignores_unrelated_contract_marker_spam_in_registration_scan(tmp_path):
+    verifier, policy = setup(tmp_path)
+    original = verifier.reader.blocks[0]
+    spam = ScannedTransaction(
+        txid="7" * 64,
+        inputs=(ScannedInput(PREV_TXID, 2, False),),
+        outputs=(
+            _marker(policy["policy_hash"], contract_id="OTHER_CONTRACT"),
+            ScannedOutput(
+                output_index=2,
+                amount_units=0,
+                script_hex=_marker(
+                    policy["policy_hash"], contract_id="OTHER_CONTRACT"
+                ).script_hex,
+                address=None,
+            ),
+        ),
+    )
+    verifier.reader.blocks = (
+        ScannedBlock(
+            original.block_hash,
+            original.height,
+            original.confirmations,
+            original.previous_block_hash,
+            (spam, *original.transactions),
+        ),
+        verifier.reader.blocks[1],
+    )
+    current = verifier.insight_deltas_reader.block_deltas
+    verifier.insight_deltas_reader.block_deltas = InsightBlockDeltas(
+        block_hash=current.block_hash,
+        height=current.height,
+        confirmations=current.confirmations,
+        previous_block_hash=current.previous_block_hash,
+        transactions=(
+            InsightTransactionDelta(
+                txid=REGISTER_TXID,
+                transaction_index=1,
+                inputs=current.transactions[0].inputs,
+            ),
+        ),
+    )
+
+    assert verifier(_event_candidate(), policy) is True
