@@ -230,6 +230,15 @@ class ContractEventExecutionGate:
                 raise ContractEventExecutionGateError(
                     "contract_event_signer_policy_anchor_changed_before_effect"
                 )
+            # The REGISTER scan can take long enough for a same-height
+            # EVENT reorg. Re-fetch the EVENT block after REGISTER validation,
+            # not merely the tip height (which does not change on same-height
+            # replacement).
+            final_verified = self.history.verifier.verify(candidate)
+            if final_verified.candidate != candidate:
+                raise ContractEventExecutionGateError(
+                    "contract_event_final_verification_mismatch_after_registration_recheck"
+                )
             if self.history.confirmed_tip_height() != end_height:
                 raise ContractEventExecutionGateError(
                     "contract_event_chain_tip_changed_after_registration_recheck"
