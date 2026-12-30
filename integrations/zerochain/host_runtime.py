@@ -7,7 +7,7 @@ from typing import Any
 from azvm.chain_reader import ZeroChainBlockReader
 
 from .azvm_adapter import ZeroChainAZVMAdapter
-from .host_worker import SequenceProvider, ZeroChainBlockHandoffWorker
+from .host_worker import ContractContextProvider, SequenceProvider, ZeroChainBlockHandoffWorker
 from .rpc_client import ZeroChainJSONRPCClient
 from .zmq_events import ZeroChainZMQHashBlockSource
 
@@ -53,6 +53,7 @@ def build_zerochain_host_runtime(
     azvm_url: str,
     submit_prepared: Callable[[dict[str, Any]], Any],
     sequence_provider: SequenceProvider,
+    contract_context_provider: ContractContextProvider | None = None,
     min_confirmations: int = 1,
     rpc_timeout: float = 10.0,
     azvm_timeout: float = 10.0,
@@ -90,6 +91,7 @@ def build_zerochain_host_runtime(
             block_reader,
             adapter,
             sequence_provider,
+            contract_context_provider=contract_context_provider,
             min_confirmations=min_confirmations,
         )
         return ZeroChainHostRuntime(source, worker)
