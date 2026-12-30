@@ -88,6 +88,10 @@ establish that relationship.
 
 ## Remaining production gates
 
+- Bind the AZVM admin-written address mapping to the exact confirmed,
+  chain-anchored REGISTER transaction. Admin authentication protects the local
+  registry write; it is not proof that ZeroChain assigned the address or that
+  a REGISTER operation is canonical.
 - Verify the configured Insight address-history index returns the complete
   confirmed history for the contract address and does not truncate pages.
 - Confirm the target Zero node's deployed source revision and actual RPC/ZMQ
