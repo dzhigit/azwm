@@ -12,7 +12,10 @@ binary SHA-256 digest:
 `ALTYN:CONTRACT:REGISTER:<CONTRACT_ID>:<PROTOCOL_VERSION>:<SEQUENCE>:` + 32 raw digest bytes.
 
 The parser exposes the final 32 bytes as a lowercase 64-character
-`policy_hash`. They are binary bytes, not 64 ASCII hex characters. This keeps
+`policy_hash`. They are binary bytes, not 64 ASCII hex characters.
+`build_register_op_return_script(policy)` creates the push script, recomputes
+the canonical policy hash, and refuses any script larger than the 80-byte
+relay-policy limit. This keeps
 the marker compact: for `MATRIX_139`, the payload is 71 bytes, with its push opcode and length prefix still below
 ZeroChain's 80-byte standard OP_RETURN relay-policy limit.
 
@@ -52,7 +55,9 @@ shielded, missing-index, ambiguous, or noncanonical cases fail closed.
 `chain_scan.py` now parses this compact REGISTER envelope and tests its
 length and malformed variants. The concrete read-only registration history verifier is implemented as
 `ContractRegistrationAnchorVerifier` and can be injected into
-`ContractEventExecutionGate`. It requires a unique earlier REGISTER, matches
+`ContractEventExecutionGate`. It also recomputes the local policy digest before
+using the signer list and compares the spent-index block identity and
+confirmations with the canonical block snapshot. It requires a unique earlier REGISTER, matches
 the policy digest, binds the contract payment output, and authorizes every
 registration input against the committed P2PKH allowlist. Live/test-node RPC
 validation and production wiring remain pending. No live effects, Lua
