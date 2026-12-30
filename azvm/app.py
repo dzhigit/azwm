@@ -14,8 +14,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from lupa import LuaMemoryError, LuaRuntime
 
+from .chain_scan import ScannedInput, ScannedOutput, ScannedTransaction
+from .contract_ingress import ContractTransactionIngress
+from .contract_ingress_executor import ApprovedContractTransactionExecutor
 from .contract_lifecycle import ContractLifecycleError, ContractLifecycleRegistry
+from .contract_output import ContractOutputError, build_transaction_request
 from .contract_source_store import ContractSourceError, ContractSourceStore
+from .registry import ContractAddressRegistry
 from .matrix import (
     FileStateStore,
     MatrixEngine,
@@ -78,6 +83,20 @@ class ContractEventRequest(BaseModel):
 class ExecuteRequest(BaseModel):
     script: str = Field(min_length=1)
     input: dict[str, Any] = Field(default_factory=dict)
+
+
+class ContractAddressRequest(BaseModel):
+    contract_id: str = Field(min_length=1, max_length=128)
+    chain: str = Field(default="ZeroChain", min_length=1, max_length=64)
+    network: str = Field(default_factory=lambda: os.environ.get("AZVM_ZEROCHAIN_NETWORK", "testnet"))
+    address: str = Field(min_length=1, max_length=256)
+    signer_ref: str | None = Field(default=None, max_length=256)
+
+
+class IncomingTransactionRequest(BaseModel):
+    txid: str = Field(min_length=64, max_length=64)
+    inputs: list[dict[str, Any]] = Field(default_factory=list)
+    outputs: list[dict[str, Any]] = Field(min_length=1)
 
 
 def lua_to_json(value, depth=0, seen=None, budget=None):
@@ -307,6 +326,17 @@ _source_path = os.environ.get("AZVM_CONTRACT_SOURCES_PATH", "/tmp/azvm-contract-
 _state_path = os.environ.get("AZVM_MATRIX_STATE_PATH", "/tmp/azvm-matrix-state.jsonl")
 contract_registry = ContractLifecycleRegistry(_registry_path)
 contract_sources = ContractSourceStore(_source_path)
+_address_registry_path = os.environ.get(
+    "AZVM_CONTRACT_ADDRESSES_PATH", "/tmp/azvm-contract-addresses.jsonl"
+)
+contract_addresses = ContractAddressRegistry(_address_registry_path)
+_zerochain_network = os.environ.get("AZVM_ZEROCHAIN_NETWORK", "testnet")
+contract_ingress = ContractTransactionIngress(
+    contract_addresses, chain="ZeroChain", network=_zerochain_network
+)
+contract_ingress_executor = ApprovedContractTransactionExecutor(
+    contract_registry, contract_sources, execute_isolated
+)
 from .contract_executor import ActiveContractExecutor, ContractExecutionError
 
 matrix_engine = MatrixEngine(FileStateStore(_state_path))
@@ -477,3 +507,79 @@ def update_contract_status(
         )
     except ContractLifecycleError as exc:
         raise lifecycle_http_error(exc) from exc
+
+@app.post("/contracts/address")
+def register_contract_address(request: ContractAddressRequest):
+    return contract_addresses.register(**request.model_dump())
+
+
+@app.post("/transactions/incoming")
+def process_incoming_transaction(request: IncomingTransactionRequest):
+    """Receive a transaction already delivered by the ZeroChain host adapter."""
+    try:
+        transaction = ScannedTransaction(
+            txid=request.txid,
+            inputs=tuple(
+                ScannedInput(
+                    item.get("txid"),
+                    item.get("output_index"),
+                    item.get("coinbase", False),
+                )
+                for item in request.inputs
+            ),
+            outputs=tuple(
+                ScannedOutput(
+                    output_index=item["output_index"],
+                    amount_units=item["amount_units"],
+                    script_hex=item["script_hex"],
+                    address=item.get("address"),
+                )
+                for item in request.outputs
+            ),
+        )
+        deliveries = contract_ingress.route(transaction)
+        results = []
+        for delivery in deliveries:
+            if not _execution_slots.acquire(blocking=False):
+                raise HTTPException(
+                    status_code=503,
+                    detail="runtime_busy",
+                    headers={"Retry-After": "1"},
+                )
+            try:
+                result = contract_ingress_executor.execute(delivery)
+            finally:
+                _execution_slots.release()
+
+            if not isinstance(result, dict) or result.get("accepted") is False or result.get("valid") is False:
+                results.append({
+                    "contract_id": delivery.contract_id,
+                    "input_txid": delivery.txid,
+                    "result": result,
+                    "transaction_request": None,
+                })
+                continue
+
+            active = contract_registry.active_version(contract_id=delivery.contract_id)
+            if active is None:
+                raise HTTPException(status_code=409, detail="contract_not_active")
+            transaction_request = build_transaction_request(
+                contract_id=delivery.contract_id,
+                version=active["version"],
+                sequence=result.get("sequence"),
+                source_address=delivery.recipient,
+                result=result,
+                operation=result.get("operation", "PAYOUT"),
+            )
+            results.append({
+                "contract_id": delivery.contract_id,
+                "input_txid": delivery.txid,
+                "result": result,
+                "transaction_request": transaction_request,
+            })
+        return {"deliveries": results}
+    except HTTPException:
+        raise
+    except (KeyError, TypeError, ValueError, ContractOutputError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
