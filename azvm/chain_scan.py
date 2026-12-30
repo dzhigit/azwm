@@ -129,7 +129,7 @@ class ScannedOutput:
             return None
         if not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
             return None
-        if not _PROTOCOL_VERSION_TOKEN.fullmatch(version):
+        if not _PROTOCOL_VERSION_TOKEN.fullmatch(version) or int(version) < 1:
             return None
         if not _SEQUENCE_TOKEN.fullmatch(sequence):
             return None
@@ -162,7 +162,7 @@ class ScannedOutput:
                 flags.add("contract_id:" + str(metadata["contract_id"]))
                 flags.add("contract_protocol_version:" + str(metadata["protocol_version"]))
                 flags.add("contract_sequence")
-            else:
+            elif len(self.op_return_payload[len(_CONTRACT_MARKER):].split(b":")) > 1:
                 flags.add("contract_metadata_absent_or_invalid")
         return frozenset(flags)
 
