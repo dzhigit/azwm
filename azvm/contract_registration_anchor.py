@@ -389,14 +389,6 @@ class ContractRegistrationAnchorVerifier:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_changed_before_authorization_complete"
                 )
-        except (
-            ContractEventSenderAuthorizationError,
-            ZeroChainInsightDeltasError,
-            ValueError,
-            RuntimeError,
-        ) as exc:
-            raise ContractRegistrationAnchorError(str(exc)) from exc
-
             # Revalidate the complete uniqueness search range after signer authorization.
             for height, expected_hash in scanned_block_hashes:
                 canonical_hash = self.reader.get_canonical_block_hash(height)
@@ -416,5 +408,12 @@ class ContractRegistrationAnchorVerifier:
                 raise ContractRegistrationAnchorError(
                     "contract_registration_tip_changed_before_authorization_complete"
                 )
+        except (
+            ContractEventSenderAuthorizationError,
+            ZeroChainInsightDeltasError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            raise ContractRegistrationAnchorError(str(exc)) from exc
 
         return True
