@@ -99,3 +99,11 @@ def test_guard_does_not_mutate_input_history():
     before = tuple(history)
     ContractEventSequenceGuard().evaluate(verified(2, "b"), accepted_events=history)
     assert history == before
+
+
+def test_rejects_duplicate_event_identity_in_chain_history():
+    event = verified(1, "a")
+    with pytest.raises(ContractEventSequenceError, match="contract_event_chain_history_duplicate_event_id"):
+        ContractEventSequenceGuard().evaluate(
+            verified(2, "b"), accepted_events=(event, event)
+        )
