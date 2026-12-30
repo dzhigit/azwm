@@ -1,6 +1,8 @@
-# ZeroChain block-scan capability for a chain-derived matrix index
+# ZeroChain block-scan capability (historical research)
 
-Status: source-code feasibility review. No live node configuration or testnet proof has been performed. No protocol format is selected.
+> **Superseded for AZVM state architecture.** This note is retained as source-level RPC research only. Do not implement its proposed MatrixStateProvider, checkpoint, state commitment, incremental projection, or local state store. The agreed rule is that each contract's complete canonical ZeroChain transaction sequence is the only source of truth; AZVM replays it using temporary memory. Explorer/index services may accelerate discovery but cannot be required for correctness.
+
+Status: source-code feasibility review only. No live node configuration or testnet proof has been performed. No protocol format is selected.
 
 ## Finding
 
