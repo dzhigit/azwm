@@ -18,6 +18,7 @@ function execute(input)
     end
     return {
         operation = "PAYOUT",
+        seen_sequence = input.sequence,
         outputs = {
             { address = "Zrecipient", amount_units = amount }
         }
@@ -79,6 +80,7 @@ end
 
     assert response.status_code == 200
     prepared = response.json()["deliveries"][0]["transaction_request"]
+    assert response.json()["deliveries"][0]["result"]["seen_sequence"] == 23
     assert prepared["outputs"][0] == {
         "address": "Zrecipient",
         "amount_units": 135,
