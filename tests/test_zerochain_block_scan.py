@@ -154,7 +154,7 @@ def _op_return_script(payload: bytes) -> str:
     if len(payload) <= 75:
         push = bytes([len(payload)])
     elif len(payload) <= 255:
-        push = b"\\x4c" + bytes([len(payload)])
+        push = b"\x4c" + bytes([len(payload)])
     else:
         raise ValueError("test pushdata exceeds PUSHDATA1 range")
     return "6a" + push.hex() + payload.hex()
