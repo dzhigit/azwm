@@ -96,13 +96,15 @@ class ZeroChainBlockHandoffWorker:
                 )
             ):
                 raise ValueError("zerochain_contract_context_provider_invalid")
+            adapter_request = {
+                "txid": transaction.txid,
+                "sequence": sequence,
+                "inputs": [self._input_dict(item) for item in transaction.inputs],
+                "outputs": [self._output_dict(item) for item in transaction.outputs],
+            }
+            if contract_context_by_id is not None:
+                adapter_request["contract_context_by_id"] = contract_context_by_id
             submitted.extend(
-                self.azvm_adapter.process_confirmed_transaction(
-                    txid=transaction.txid,
-                    sequence=sequence,
-                    inputs=[self._input_dict(item) for item in transaction.inputs],
-                    outputs=[self._output_dict(item) for item in transaction.outputs],
-                    contract_context_by_id=contract_context_by_id,
-                )
+                self.azvm_adapter.process_confirmed_transaction(**adapter_request)
             )
         return submitted
