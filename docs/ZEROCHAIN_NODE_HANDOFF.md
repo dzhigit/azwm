@@ -19,8 +19,14 @@ The source exposes these ZeroMQ publish options:
 The publisher sends a three-part ZeroMQ message:
 
 1. topic/command (`hashblock`, `hashtx`, `rawblock`, or `rawtx`);
-2. binary payload (32-byte block/transaction hash for hash notifications);
+2. 32-byte block/transaction hash for hash notifications;
 3. a 4-byte little-endian publisher sequence.
+
+The source copies the internal `uint256` bytes in reverse index order into the
+hash payload (`data[31 - i] = hash.begin()[i]`). Therefore the payload is
+already in the displayed hexadecimal byte order and the subscriber correctly
+uses `digest.hex()` without reversing it again. The 4-byte publisher sequence
+is diagnostic transport metadata only.
 
 The `hashblock` notification is emitted from the node's
 `UpdatedBlockTip` callback. `hashtx` is emitted from `SyncTransaction` and
