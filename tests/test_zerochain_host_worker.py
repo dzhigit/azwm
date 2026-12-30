@@ -91,3 +91,33 @@ def test_hashblock_worker_rejects_missing_sequence_policy_result():
 
     with pytest.raises(ValueError, match="zerochain_sequence_provider_invalid"):
         worker.process_notification(HashBlockNotification(BLOCK_HASH, 1))
+
+
+
+def test_hashblock_worker_forwards_host_supplied_canonical_contract_history():
+    reader = SimpleNamespace(get_block_by_hash=lambda *_args, **_kwargs: _block())
+    observed = []
+
+    class Adapter:
+        def process_confirmed_transaction(self, **kwargs):
+            observed.append(kwargs)
+            return []
+
+    history = {
+        "MATRIX_139": {
+            "confirmed_transactions": [
+                {"txid": "1" * 64, "height": 100, "operation": "MINT", "amount_units": 150}
+            ],
+            "history_source": "zerochain_canonical",
+        }
+    }
+    worker = ZeroChainBlockHandoffWorker(
+        reader,
+        Adapter(),
+        lambda *_: 123001,
+        contract_context_provider=lambda block, tx: history,
+    )
+
+    worker.process_notification(HashBlockNotification(BLOCK_HASH, 7))
+
+    assert observed[0]["contract_context_by_id"] == history
