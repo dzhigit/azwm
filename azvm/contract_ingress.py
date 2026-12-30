@@ -83,7 +83,7 @@ class ContractTransactionIngress:
         ):
             raise ContractIngressError("contract_ingress_context_invalid")
 
-        deliveries: list[IncomingContractTransaction] =
+        deliveries: list[IncomingContractTransaction] = []
         for output in transaction.outputs:
             if output.address is None:
                 continue
