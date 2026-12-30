@@ -13,7 +13,10 @@ from azvm.contract_registration_anchor import (
     ContractRegistrationAnchorVerifier,
     build_register_op_return_script,
 )
-from azvm.contract_signer_policy import ContractSignerPolicyRegistry
+from azvm.contract_signer_policy import (
+    ContractSignerPolicyRegistry,
+    contract_signer_policy_hash,
+)
 from azvm.insight_deltas_reader import (
     InsightBlockDeltas,
     InsightInputDelta,
@@ -187,7 +190,11 @@ def test_verifies_canonical_register_policy_commitment_and_input_signer(tmp_path
 
 def test_rejects_local_policy_that_does_not_match_chain_commitment(tmp_path):
     verifier, policy = setup(tmp_path)
-    altered = {**policy, "policy_hash": "f" * 64}
+    altered = {
+        **policy,
+        "authorized_signer_addresses": ["another-valid-signer"],
+    }
+    altered["policy_hash"] = contract_signer_policy_hash(altered)
 
     with pytest.raises(
         ContractRegistrationAnchorError,
