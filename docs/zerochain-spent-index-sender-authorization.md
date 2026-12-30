@@ -39,6 +39,22 @@ This is a node-index view, not a separate consensus proof.
   unsupported script types, incomplete inputs, duplicate indexes/outpoints,
   noncanonical blocks, invalid checksums and network mismatches.
 
+## Immutable signer policy registry added
+
+- `azvm/contract_signer_policy.py` adds an append-only, versioned policy
+  registry. Each contract identity receives one immutable schema-v1 policy:
+  `ALL_INPUTS_P2PKH_ALLOWLIST`, bound to chain and network, with a canonical
+  SHA-256 policy hash.
+- Empty, duplicate, malformed, oversized, or non-string signer lists are
+  rejected. A repeated identical registration is idempotent; a different
+  policy for the same contract ID is rejected. In-place key rotation is
+  intentionally unsupported until a chain-anchored policy activation/update
+  protocol exists.
+- The policy journal is local registration metadata, not ZeroChain truth and
+  not proof that a policy was activated on-chain. Production execution must
+  compare its policy hash/version with a verified on-chain registration before
+  relying on it.
+
 ## Security boundary and remaining work
 
 1. The signer allowlist is passed explicitly to the authorizer. The durable
