@@ -84,9 +84,16 @@ separately registered authorization policy.
   shows `TxToJSON` serializing `vin[].scriptSig.hex`, and the verbose
   `getrawtransaction` implementation calling `TxToJSONExpanded`, which adds
   spent-index input address/value fields when available.
-- The exact deployed ZeroChain node version, enabled `txindex`/`spentindex`
+- The upstream `qa/rpc-tests/spentindex.py` test starts nodes with both
+  `-txindex` and `-insightexplorer`; its comments state that
+  `-insightexplorer` enables `spentindex`. It verifies that verbose
+  `getrawtransaction` exposes the input `address` and value, and that
+  `getspentinfo({txid,index})` returns the spending txid, input index, and
+  spending block height. `getspentinfo` identifies the spender but does not
+  itself return the signer address.
+- The exact deployed ZeroChain node version, enabled `txindex`/`insightexplorer`
   settings, and live/test RPC response have not yet been demonstrated in this
-  project. Source inspection is not a live-node test.
+  project. Source and upstream QA inspection are not a live-node test.
 
 ## Safe implementation order
 
