@@ -17,6 +17,7 @@ from .zmq_events import HashBlockNotification
 
 
 SequenceProvider = Callable[[ScannedBlock, int, ScannedTransaction], int]
+ContractContextProvider = Callable[[ScannedBlock, ScannedTransaction], dict[str, dict[str, Any]]]
 
 
 class ZeroChainBlockHandoffWorker:
@@ -28,6 +29,7 @@ class ZeroChainBlockHandoffWorker:
         azvm_adapter: ZeroChainAZVMAdapter,
         sequence_provider: SequenceProvider,
         *,
+        contract_context_provider: ContractContextProvider | None = None,
         min_confirmations: int = 1,
     ) -> None:
         if not callable(getattr(block_reader, "get_block_by_hash", None)):
@@ -41,6 +43,9 @@ class ZeroChainBlockHandoffWorker:
         self.block_reader = block_reader
         self.azvm_adapter = azvm_adapter
         self.sequence_provider = sequence_provider
+        if contract_context_provider is not None and not callable(contract_context_provider):
+            raise ValueError("zerochain_contract_context_provider_required")
+        self.contract_context_provider = contract_context_provider
         self.min_confirmations = min_confirmations
 
     @staticmethod
@@ -78,12 +83,23 @@ class ZeroChainBlockHandoffWorker:
                 raise ValueError("zerochain_sequence_provider_invalid")
             if not transaction.outputs:
                 continue
+            contract_context_by_id = (
+                self.contract_context_provider(block, transaction)
+                if self.contract_context_provider is not None
+                else {}
+            )
+            if not isinstance(contract_context_by_id, dict) or any(
+                not isinstance(contract_id, str) or not isinstance(context, dict)
+                for contract_id, context in contract_context_by_id.items()
+            ):
+                raise ValueError("zerochain_contract_context_provider_invalid")
             submitted.extend(
                 self.azvm_adapter.process_confirmed_transaction(
                     txid=transaction.txid,
                     sequence=sequence,
                     inputs=[self._input_dict(item) for item in transaction.inputs],
                     outputs=[self._output_dict(item) for item in transaction.outputs],
+                    contract_context_by_id=contract_context_by_id,
                 )
             )
         return submitted
