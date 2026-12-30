@@ -122,9 +122,9 @@ class ScannedOutput:
         if payload is None or not payload.startswith(_CONTRACT_MARKER):
             return None
         fields = payload[len(_CONTRACT_MARKER):].split(b":")
-        if len(fields) != 4:
+        if len(fields) not in (4, 5):
             return None
-        operation, contract_id, version, sequence = fields
+        operation, contract_id, version, sequence = fields[:4]
         if not _OPERATION_TOKEN.fullmatch(operation):
             return None
         if not _CONTRACT_ID_TOKEN.fullmatch(contract_id):
@@ -133,12 +133,25 @@ class ScannedOutput:
             return None
         if not _SEQUENCE_TOKEN.fullmatch(sequence):
             return None
-        return {
+
+        metadata: dict[str, str | int] = {
             "operation": operation.decode("ascii"),
             "contract_id": contract_id.decode("ascii"),
             "protocol_version": int(version),
             "sequence": int(sequence),
         }
+        # REGISTER may append exactly one raw 32-byte SHA-256 policy digest.
+        # Keeping the digest binary makes the complete envelope fit ZeroChain's
+        # 80-byte standard OP_RETURN payload policy for short contract IDs.
+        if len(fields) == 5:
+            if operation != b"REGISTER" or len(fields[4]) != 32:
+                return None
+            metadata["policy_hash"] = fields[4].hex()
+        elif operation == b"REGISTER":
+            # A REGISTER marker without a policy commitment is not a valid
+            # signer-policy registration envelope.
+            return None
+        return metadata
 
     @property
     def trigger_flags(self) -> frozenset[str]:
