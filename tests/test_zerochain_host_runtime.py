@@ -192,6 +192,7 @@ def test_host_runtime_can_build_canonical_history_provider_from_insight_configur
         sequence_provider=lambda *_: 1,
         insight_history_api_url="https://insight.example/insight-api-zero",
         contract_addresses_by_id={"MATRIX_139": "Zcontract"},
+        history_prevout_address_resolver=lambda txid, output_index: "Zcontract",
         source_factory=source_factory,
     )
 
@@ -202,6 +203,9 @@ def test_host_runtime_can_build_canonical_history_provider_from_insight_configur
     assert runtime.worker.contract_context_provider.addresses_by_contract_id == {
         "MATRIX_139": "Zcontract"
     }
+    assert runtime.worker.contract_context_provider.prevout_address_resolver(
+        "11" * 32, 0
+    ) == "Zcontract"
     runtime.close()
     assert sources[0].closed is True
 
