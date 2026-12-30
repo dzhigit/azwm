@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from azvm.chain_reader import ZeroChainBlockReader
 from integrations.zerochain.rpc_client import (
     ZeroChainJSONRPCClient,
     ZeroChainRPCError,
@@ -76,6 +77,51 @@ def test_json_rpc_client_maps_node_error_without_exposing_credentials():
 
     assert "private-user" not in str(error.value)
     assert "private-password" not in str(error.value)
+
+
+def test_rpc_transport_plugs_into_reader_and_checks_canonical_block():
+    block_hash = "ab" * 32
+    block_payload = {
+        "hash": block_hash,
+        "height": 123,
+        "confirmations": 3,
+        "previousblockhash": "cd" * 32,
+        "tx": [{
+            "txid": "11" * 32,
+            "vin": [{"coinbase": "abcd"}],
+            "vout": [{
+                "n": 0,
+                "valueZat": 150,
+                "scriptPubKey": {"hex": "6a01ab", "addresses": []},
+            }],
+        }],
+    }
+    responses = iter([
+        {"result": block_payload, "error": None, "id": "azvm-zerochain-host"},
+        {"result": block_hash, "error": None, "id": "azvm-zerochain-host"},
+    ])
+    calls = []
+
+    def opener(request, timeout):
+        body = json.loads(request.data.decode("utf-8"))
+        calls.append((body["method"], body["params"], timeout))
+        return FakeResponse(next(responses))
+
+    rpc = ZeroChainJSONRPCClient(
+        "http://127.0.0.1:8232",
+        "rpc-user",
+        "rpc-password",
+        opener=opener,
+    )
+    block = ZeroChainBlockReader(rpc).get_block_by_hash(block_hash, min_confirmations=2)
+
+    assert block.block_hash == block_hash
+    assert block.height == 123
+    assert block.confirmations == 3
+    assert calls == [
+        ("getblock", [block_hash, 2], 10.0),
+        ("getblockhash", [123], 10.0),
+    ]
 
 
 @pytest.mark.parametrize(
