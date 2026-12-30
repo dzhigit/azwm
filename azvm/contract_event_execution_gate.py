@@ -55,6 +55,7 @@ class ContractEventExecutionGate:
         sender_authorizer: ContractEventSenderAuthorizer | None = None,
         signer_policy_registry: ContractSignerPolicyRegistry | None = None,
         insight_deltas_reader: ZeroChainInsightDeltasReader | None = None,
+        policy_anchor_verifier: Callable[[ContractEventCandidate, dict], bool] | None = None,
     ):
         self.history = history
         self.sequence_guard = sequence_guard or ContractEventSequenceGuard()
@@ -62,12 +63,14 @@ class ContractEventExecutionGate:
             sender_authorizer is not None,
             signer_policy_registry is not None,
             insight_deltas_reader is not None,
+            policy_anchor_verifier is not None,
         )
         if any(configured) and not all(configured):
             raise ValueError("contract_event_sender_authorization_dependencies_incomplete")
         self.sender_authorizer = sender_authorizer
         self.signer_policy_registry = signer_policy_registry
         self.insight_deltas_reader = insight_deltas_reader
+        self.policy_anchor_verifier = policy_anchor_verifier
 
     def run_if_authorized(
         self,
@@ -144,6 +147,7 @@ class ContractEventExecutionGate:
             self.sender_authorizer is None
             or self.signer_policy_registry is None
             or self.insight_deltas_reader is None
+            or self.policy_anchor_verifier is None
         ):
             raise ContractEventExecutionGateError(
                 "contract_event_sender_authorization_unconfigured"
@@ -162,6 +166,10 @@ class ContractEventExecutionGate:
             ):
                 raise ContractEventExecutionGateError(
                     "contract_event_signer_policy_missing_or_unsupported"
+                )
+            if self.policy_anchor_verifier(candidate, policy) is not True:
+                raise ContractEventExecutionGateError(
+                    "contract_event_signer_policy_not_chain_anchored"
                 )
             block = self.history.reader.get_block_by_hash(
                 candidate.block_hash,
