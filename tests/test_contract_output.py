@@ -298,3 +298,63 @@ def test_incoming_route_ignores_unregistered_address_and_op_return_marker(tmp_pa
     assert response.status_code == 200
     assert response.json() == {"deliveries": []}
 
+def test_incoming_route_maps_lua_timeout_to_execution_timeout(tmp_path, monkeypatch):
+    contract_id = "TIMEOUT_CONTRACT"
+    address = "ZtimeoutContract"
+    lifecycle = ContractLifecycleRegistry(tmp_path / "lifecycle.jsonl")
+    sources = ContractSourceStore(tmp_path / "sources")
+    stored = sources.put("function execute(input) return { outputs = {} } end")
+    lifecycle.register_version(
+        contract_id=contract_id,
+        version="1",
+        source_sha=stored["source_sha"],
+        artifact_sha="b" * 40,
+    )
+    lifecycle.transition(contract_id=contract_id, version="1", status="VERIFYING")
+    lifecycle.transition(contract_id=contract_id, version="1", status="APPROVED")
+    lifecycle.transition(contract_id=contract_id, version="1", status="ACTIVE")
+    addresses = ContractAddressRegistry(tmp_path / "addresses.jsonl")
+    addresses.register(
+        contract_id=contract_id,
+        chain="ZeroChain",
+        network="testnet",
+        address=address,
+    )
+
+    def timeout_executor(delivery):
+        raise TimeoutError("execution_timeout")
+
+    class TimeoutExecutor:
+        def execute_with_version(self, delivery):
+            return timeout_executor(delivery)
+
+    monkeypatch.setattr(app_module, "contract_registry", lifecycle)
+    monkeypatch.setattr(app_module, "contract_sources", sources)
+    monkeypatch.setattr(app_module, "contract_addresses", addresses)
+    monkeypatch.setattr(
+        app_module,
+        "contract_ingress",
+        app_module.ContractTransactionIngress(
+            addresses, chain="ZeroChain", network="testnet"
+        ),
+    )
+    monkeypatch.setattr(app_module, "contract_ingress_executor", TimeoutExecutor())
+
+    response = TestClient(app_module.app).post(
+        "/transactions/incoming",
+        json={
+            "txid": "1" * 64,
+            "sequence": 26,
+            "inputs": [],
+            "outputs": [{
+                "output_index": 0,
+                "amount_units": 100,
+                "script_hex": "76a914" + "44" * 20 + "88ac",
+                "address": address,
+            }],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "execution_timeout"
+
