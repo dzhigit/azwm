@@ -58,8 +58,12 @@ length and malformed variants. The concrete read-only registration history verif
 parent-hash-linked chunks (without persisting a local cursor) and can be injected into
 `ContractEventExecutionGate`. It also recomputes the local policy digest before
 using the signer list and compares the spent-index block identity and
-confirmations with the canonical block snapshot. It requires a unique earlier REGISTER, matches
+confirmations with the canonical block snapshot. The execution gate now runs
+the anchor verifier a second time after final EVENT verification and before
+the effect, so REGISTER history and signer authorization are re-read at the
+last authorization boundary. It requires a unique earlier REGISTER, matches
 the policy digest, binds the contract payment output, and authorizes every
-registration input against the committed P2PKH allowlist. Live/test-node RPC
+registration input against the committed P2PKH allowlist. The second anchor pass narrows the registration-to-effect race but cannot make
+the external callback atomic with chain consensus. Live/test-node RPC
 validation and production wiring remain pending. No live effects, Lua
 execution, matrix mutation, signing, broadcasts, or payouts are enabled.
