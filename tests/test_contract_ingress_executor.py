@@ -44,7 +44,18 @@ def test_executes_exact_active_source_with_address_routed_transaction(tmp_path):
     )
     delivery = ContractTransactionIngress(
         addresses, chain="ZeroChain", network="testnet"
-    ).route(tx)[0]
+    ).route(
+        tx,
+        sequence=77,
+        contract_context_by_id={
+            CONTRACT_ID: {
+                "confirmed_transactions": [
+                    {"txid": "1" * 64, "height": 90, "operation": "MINT", "amount_units": 150}
+                ],
+                "history_source": "zerochain_canonical",
+            }
+        },
+    )[0]
 
     observed = {}
 
@@ -64,6 +75,9 @@ def test_executes_exact_active_source_with_address_routed_transaction(tmp_path):
     assert executor.execute(delivery) == result
     assert observed["source"] == SOURCE
     assert observed["input"]["contract_id"] == CONTRACT_ID
+    assert observed["input"]["sequence"] == 77
+    assert observed["input"]["contract_context"]["history_source"] == "zerochain_canonical"
+    assert observed["input"]["contract_context"]["confirmed_transactions"][0]["height"] == 90
     assert observed["input"]["event_id"] == f"{TXID}:0"
     assert observed["input"]["delivery"] == {
         "output_index": 0,
