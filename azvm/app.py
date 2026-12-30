@@ -548,7 +548,9 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
                     headers={"Retry-After": "1"},
                 )
             try:
-                result = contract_ingress_executor.execute(delivery)
+                executed_version, result = (
+                    contract_ingress_executor.execute_with_version(delivery)
+                )
             finally:
                 _execution_slots.release()
 
@@ -561,12 +563,9 @@ def process_incoming_transaction(request: IncomingTransactionRequest):
                 })
                 continue
 
-            active = contract_registry.active_version(contract_id=delivery.contract_id)
-            if active is None:
-                raise HTTPException(status_code=409, detail="contract_not_active")
             transaction_request = build_transaction_request(
                 contract_id=delivery.contract_id,
-                version=active["version"],
+                version=executed_version,
                 sequence=request.sequence,
                 source_address=delivery.recipient,
                 result=result,
